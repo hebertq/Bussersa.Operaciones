@@ -63,6 +63,40 @@
         <PropertyColumn Property="x => x.diasinde" Title="Días Inde." />
         <PropertyColumn Property="x => x.prestamos" Title="Préstamos" CellStyle="color: #d32f2f;" />
 
+        <TemplateColumn Title="Tipo de Pago" HeaderStyle="min-width: 165px;">
+            <CellTemplate>
+                <MudSelect T="string"
+                           Value="@(string.IsNullOrWhiteSpace(context.Item.tipo_pago) ? "EFECTIVO" : context.Item.tipo_pago.ToUpperInvariant())"
+                           ValueChanged="@((string val) => OnTipoPagoChanged(context.Item, val))"
+                           Variant="Variant.Outlined"
+                           Margin="Margin.Dense"
+                           Dense="true">
+                    <MudSelectItem Value="@("EFECTIVO")">Efectivo</MudSelectItem>
+                    <MudSelectItem Value="@("CHEQUE")">Cheque</MudSelectItem>
+                    <MudSelectItem Value="@("TRANSFERENCIA")">Transferencia</MudSelectItem>
+                </MudSelect>
+            </CellTemplate>
+        </TemplateColumn>
+
+        <TemplateColumn Title="Referencia" HeaderStyle="min-width: 175px;">
+            <CellTemplate>
+                @if (string.Equals(context.Item.tipo_pago, "CHEQUE", StringComparison.OrdinalIgnoreCase)
+                  || string.Equals(context.Item.tipo_pago, "TRANSFERENCIA", StringComparison.OrdinalIgnoreCase))
+                {
+                    <MudTextField T="string"
+                                  @bind-Value="context.Item.numero_cheque"
+                                  Placeholder="@(string.Equals(context.Item.tipo_pago, "TRANSFERENCIA", StringComparison.OrdinalIgnoreCase) ? "Ref. transferencia..." : "N° de cheque...")"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  Immediate="true" />
+                }
+                else
+                {
+                    <MudText Typo="Typo.caption" Style="color: #94a3b8;">— (Efectivo)</MudText>
+                }
+            </CellTemplate>
+        </TemplateColumn>
+
         <TemplateColumn Title="Acciones" StickyRight="true" HeaderStyle="width: 100px;">
             <CellTemplate>
                 <MudStack Row="true">

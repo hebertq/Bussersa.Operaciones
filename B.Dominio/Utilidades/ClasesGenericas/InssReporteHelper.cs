@@ -203,6 +203,121 @@ namespace Utilidades.ClasesGenericas
             return ObtenerFilasInss(nominaList, listaActivos, null, anio, mes, true);
         }
 
+        private static EmpleadosActivos? BuscarEmpleadoActivoMatch(
+            NominaMensualReportar item,
+            List<EmpleadosActivos>? activosList)
+        {
+            if (activosList == null || !activosList.Any()) return null;
+
+            string cleanNss = CleanInss(item.emp_noinss);
+            bool tieneNss = !string.IsNullOrWhiteSpace(cleanNss) && cleanNss != "0";
+
+            EmpleadosActivos? match = null;
+
+            // Coincidencia 1: Por número de NSS
+            if (tieneNss)
+            {
+                match = activosList.FirstOrDefault(a =>
+                    a.NoInss > 0 && CleanInss(a.NoInss.ToString(CultureInfo.InvariantCulture)) == cleanNss);
+            }
+
+            // Coincidencia 2: Por IdNomina
+            if (match == null && item.emp_nomina > 0)
+            {
+                match = activosList.FirstOrDefault(a => a.IdNomina > 0 && a.IdNomina == item.emp_nomina);
+            }
+
+            // Coincidencia 3: Por Nombre Completo normalizado
+            if (match == null && !string.IsNullOrWhiteSpace(item.emp_nombre))
+            {
+                string nomNorm = item.emp_nombre.Trim().ToLowerInvariant().Replace(" ", "");
+                match = activosList.FirstOrDefault(a =>
+                    !string.IsNullOrWhiteSpace(a.NombreCompleto) &&
+                    a.NombreCompleto.Trim().ToLowerInvariant().Replace(" ", "") == nomNorm);
+            }
+
+            return match;
+        }
+
+        private static NominaMensualReportar? BuscarNominaMesAnteriorMatch(
+            NominaMensualReportar item,
+            List<NominaMensualReportar>? anteriorList)
+        {
+            if (anteriorList == null || !anteriorList.Any()) return null;
+
+            string cNss = CleanInss(item.emp_noinss);
+            return anteriorList.FirstOrDefault(p =>
+                (!string.IsNullOrWhiteSpace(cNss) && cNss != "0" && CleanInss(p.emp_noinss) == cNss) ||
+                (item.emp_nomina > 0 && p.emp_nomina == item.emp_nomina));
+        }
+
+        /// <summary>
+        /// Determina si el colaborador fue dado de alta en el mes a informar ante el INSS:
+        /// 1. Si proviene del archivo oficial de asegurados activos del INSS con Fecha de Ingreso oficial:
+        ///    se evalúa directamente si dicha fecha de alta cae en (anioCalc, mesCalc).
+        /// 2. En caso contrario, se evalúa si fec_inicio del cierre cae en (anioCalc, mesCalc) y el colaborador
+        ///    no figuraba activo en la nómina cerrada del mes inmediato anterior (evitando excluir renovaciones
+        ///    salariales o ascensos continuos sin baja).
+        /// </summary>
+        public static bool EsAltaEnMesInformar(
+            NominaMensualReportar item,
+            EmpleadosActivos? match,
+            NominaMensualReportar? prev,
+            bool tieneNominaAnterior,
+            int anioCalc,
+            int mesCalc)
+        {
+            if (match != null && match.OrigenArchivoInss && match.ActivoInss && match.FechaIngreso.HasValue)
+            {
+                return match.FechaIngreso.Value.Year == anioCalc &&
+                       match.FechaIngreso.Value.Month == mesCalc;
+            }
+
+            bool inicioEnMes = item.fec_inicio.HasValue &&
+                               item.fec_inicio.Value.Year == anioCalc &&
+                               item.fec_inicio.Value.Month == mesCalc;
+
+            if (!inicioEnMes) return false;
+
+            if (tieneNominaAnterior)
+            {
+                return prev == null;
+            }
+
+            return true;
+        }
+
+        public static int ContarAltasExcluidasMes(
+            List<NominaMensualReportar>? nominaList,
+            IEnumerable<EmpleadosActivos>? listaActivos,
+            IEnumerable<NominaMensualReportar>? nominaMesAnterior,
+            int? anio = null,
+            int? mes = null)
+        {
+            if (nominaList == null || !nominaList.Any()) return 0;
+
+            var activosList = listaActivos?.Where(x => x != null).ToList();
+            var anteriorList = nominaMesAnterior?.Where(x => x != null).ToList();
+            bool tieneNominaAnterior = anteriorList != null && anteriorList.Any();
+
+            int excluidos = 0;
+            foreach (var item in nominaList)
+            {
+                int anioCalc = anio ?? (item.anyo_mes_cierre.HasValue ? item.anyo_mes_cierre.Value / 100 : DateTime.Now.Year);
+                int mesCalc = mes ?? (item.anyo_mes_cierre.HasValue ? item.anyo_mes_cierre.Value % 100 : DateTime.Now.Month);
+
+                var match = BuscarEmpleadoActivoMatch(item, activosList);
+                var prev = BuscarNominaMesAnteriorMatch(item, anteriorList);
+
+                if (EsAltaEnMesInformar(item, match, prev, tieneNominaAnterior, anioCalc, mesCalc))
+                {
+                    excluidos++;
+                }
+            }
+
+            return excluidos;
+        }
+
         public static List<InssReporteRow> ObtenerFilasInss(
             List<NominaMensualReportar> nominaList, 
             IEnumerable<EmpleadosActivos>? listaActivos, 
@@ -215,71 +330,53 @@ namespace Utilidades.ClasesGenericas
             if (nominaList == null) return list;
 
             var activosList = listaActivos?.Where(x => x != null).ToList();
+            var anteriorList = nominaMesAnterior?.Where(x => x != null).ToList();
+            bool tieneNominaAnterior = anteriorList != null && anteriorList.Any();
 
             foreach (var item in nominaList)
             {
-                // 1. Obtener nombres preliminares dividiendo el nombre de nómina
-                var (pNombre, pApellido) = SplitNombreCompleto(item.emp_nombre);
+                int anioCalc = anio ?? (item.anyo_mes_cierre.HasValue ? item.anyo_mes_cierre.Value / 100 : DateTime.Now.Year);
+                int mesCalc = mes ?? (item.anyo_mes_cierre.HasValue ? item.anyo_mes_cierre.Value % 100 : DateTime.Now.Month);
 
-                EmpleadosActivos? match = null;
-                // 2. Si se suministró la lista de asegurados activos (cargada del archivo de activos del INSS),
-                // tomar primer nombre y primer apellido del registro oficial del INSS para evitar rechazos en el portal Turing/Newton.
-                if (activosList != null && activosList.Any())
+                // 1. Buscar coincidencias en padrón de activos del INSS y en nómina del mes anterior
+                EmpleadosActivos? match = BuscarEmpleadoActivoMatch(item, activosList);
+                NominaMensualReportar? prev = BuscarNominaMesAnteriorMatch(item, anteriorList);
+
+                // REGLA CRÍTICA DE EXCLUSIÓN DE ALTAS:
+                // Excluir de la plantilla de movimientos a subir al INSS a todas aquellas personas
+                // que se hayan dado de alta en el mes a informar.
+                if (EsAltaEnMesInformar(item, match, prev, tieneNominaAnterior, anioCalc, mesCalc))
                 {
-                    string cleanNss = CleanInss(item.emp_noinss);
-                    bool tieneNss = !string.IsNullOrWhiteSpace(cleanNss) && cleanNss != "0";
+                    continue;
+                }
 
-                    // Coincidencia 1: Por número de NSS
-                    if (tieneNss)
+                // 2. Obtener nombres preliminares dividiendo el nombre de nómina o tomando el oficial del archivo INSS
+                var (pNombre, pApellido) = SplitNombreCompleto(item.emp_nombre);
+                if (match != null)
+                {
+                    if (!string.IsNullOrWhiteSpace(match.PrimerNombre))
                     {
-                        match = activosList.FirstOrDefault(a => 
-                            a.NoInss > 0 && CleanInss(a.NoInss.ToString(CultureInfo.InvariantCulture)) == cleanNss);
+                        pNombre = match.PrimerNombre.Trim();
+                    }
+                    else if (!string.IsNullOrWhiteSpace(match.NombreCorto))
+                    {
+                        var (ncNom, _) = SplitNombreCompleto(match.NombreCorto);
+                        if (!string.IsNullOrWhiteSpace(ncNom)) pNombre = ncNom;
                     }
 
-                    // Coincidencia 2: Por IdNomina
-                    if (match == null && item.emp_nomina > 0)
+                    if (!string.IsNullOrWhiteSpace(match.PrimerApellido))
                     {
-                        match = activosList.FirstOrDefault(a => a.IdNomina > 0 && a.IdNomina == item.emp_nomina);
+                        pApellido = match.PrimerApellido.Trim();
                     }
-
-                    // Coincidencia 3: Por Nombre Completo normalizado
-                    if (match == null && !string.IsNullOrWhiteSpace(item.emp_nombre))
+                    else if (!string.IsNullOrWhiteSpace(match.NombreCorto))
                     {
-                        string nomNorm = item.emp_nombre.Trim().ToLowerInvariant().Replace(" ", "");
-                        match = activosList.FirstOrDefault(a => 
-                            !string.IsNullOrWhiteSpace(a.NombreCompleto) && 
-                            a.NombreCompleto.Trim().ToLowerInvariant().Replace(" ", "") == nomNorm);
-                    }
-
-                    if (match != null)
-                    {
-                        if (!string.IsNullOrWhiteSpace(match.PrimerNombre))
-                        {
-                            pNombre = match.PrimerNombre.Trim();
-                        }
-                        else if (!string.IsNullOrWhiteSpace(match.NombreCorto))
-                        {
-                            var (ncNom, _) = SplitNombreCompleto(match.NombreCorto);
-                            if (!string.IsNullOrWhiteSpace(ncNom)) pNombre = ncNom;
-                        }
-
-                        if (!string.IsNullOrWhiteSpace(match.PrimerApellido))
-                        {
-                            pApellido = match.PrimerApellido.Trim();
-                        }
-                        else if (!string.IsNullOrWhiteSpace(match.NombreCorto))
-                        {
-                            var (_, ncApe) = SplitNombreCompleto(match.NombreCorto);
-                            if (!string.IsNullOrWhiteSpace(ncApe)) pApellido = ncApe;
-                        }
+                        var (_, ncApe) = SplitNombreCompleto(match.NombreCorto);
+                        if (!string.IsNullOrWhiteSpace(ncApe)) pApellido = ncApe;
                     }
                 }
 
                 decimal dias = item.emp_diaslab ?? 0;
                 bool esMayor28 = dias > 28;
-
-                int anioCalc = anio ?? (item.anyo_mes_cierre.HasValue ? item.anyo_mes_cierre.Value / 100 : DateTime.Now.Year);
-                int mesCalc = mes ?? (item.anyo_mes_cierre.HasValue ? item.anyo_mes_cierre.Value % 100 : DateTime.Now.Month);
 
                 // REGLA CRÍTICA OFICIAL INSS:
                 // Si el colaborador tiene fecha de ingreso reportada ante el INSS en el archivo de activos cargado,
@@ -296,10 +393,11 @@ namespace Utilidades.ClasesGenericas
 
                 bool esNuevoIngreso = fecInicioEfectivo.HasValue &&
                                       fecInicioEfectivo.Value.Year == anioCalc &&
-                                      fecInicioEfectivo.Value.Month == mesCalc;
+                                      fecInicioEfectivo.Value.Month == mesCalc &&
+                                      prev == null;
 
                 // Cálculo congruente de semanas sin marcar antes de la fecha de ingreso
-                string semanasStr = CalcularSemanasInss(fecInicioEfectivo, item.fec_fin, dias, anioCalc, mesCalc);
+                string semanasStr = CalcularSemanasInss(esNuevoIngreso ? fecInicioEfectivo : null, item.fec_fin, dias, anioCalc, mesCalc);
 
                 string tipoNovedad;
                 string fechaStr;
@@ -312,17 +410,9 @@ namespace Utilidades.ClasesGenericas
                 else
                 {
                     tipoNovedad = "04"; // Salario Devengado / Período incompleto (la novedad 01 no existe en el INSS)
-                    
-                    // Si ingresó en este mes, la fecha del movimiento 04 debe coincidir con su fecha de ingreso reportada
-                    // para evitar el error de semanas anteriores a la fecha del movimiento en el portal del INSS.
-                    if (esNuevoIngreso)
-                    {
-                        fechaStr = fecInicioEfectivo.Value.ToString("yyyy-MM-dd");
-                    }
-                    else
-                    {
-                        fechaStr = $"{anioCalc:D4}-{mesCalc:D2}-01";
-                    }
+                    fechaStr = esNuevoIngreso
+                        ? fecInicioEfectivo!.Value.ToString("yyyy-MM-dd")
+                        : $"{anioCalc:D4}-{mesCalc:D2}-01";
                 }
 
                 // REGLA OFICIAL INSS: Sal-Devengado a cotizar ante el INSS (monto deducible sujeto a aporte)
@@ -344,20 +434,12 @@ namespace Utilidades.ClasesGenericas
                 decimal? salAnterior = null;
 
                 // 1. Buscar en la nómina del mes anterior cerrada en BD
-                if (nominaMesAnterior != null && nominaMesAnterior.Any())
+                if (prev != null)
                 {
-                    string cNss = CleanInss(item.emp_noinss);
-                    var prev = nominaMesAnterior.FirstOrDefault(p =>
-                        (!string.IsNullOrWhiteSpace(cNss) && cNss != "0" && CleanInss(p.emp_noinss) == cNss) ||
-                        (item.emp_nomina > 0 && p.emp_nomina == item.emp_nomina));
-
-                    if (prev != null)
-                    {
-                        decimal prevDeduc = (prev.emp_ingresos_deducir.HasValue && prev.emp_ingresos_deducir.Value > 0)
-                            ? prev.emp_ingresos_deducir.Value
-                            : (prev.emp_sal_fijo ?? prev.emp_sal_basico ?? 0m);
-                        salAnterior = Math.Round(prevDeduc, 2);
-                    }
+                    decimal prevDeduc = (prev.emp_ingresos_deducir.HasValue && prev.emp_ingresos_deducir.Value > 0)
+                        ? prev.emp_ingresos_deducir.Value
+                        : (prev.emp_sal_fijo ?? prev.emp_sal_basico ?? 0m);
+                    salAnterior = Math.Round(prevDeduc, 2);
                 }
 
                 // 2. Si no se encontró en nómina previa de BD, validar contra Salario del archivo de activos del INSS

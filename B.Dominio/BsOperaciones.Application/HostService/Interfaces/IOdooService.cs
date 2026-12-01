@@ -38,6 +38,7 @@ namespace HostService.Interfaces
         Task<IListResponse<ReporteCierreMarcadas>> GetCierreGlobal(int Anio, int Mes);
         Task<IListResponse<SeveranceDetail>> GetAllPendingSeverance();
         Task<IResponse> CreateSettlementPayroll(DateTime Inicio, DateTime Fin, string Nombre, List<SeveranceDetail> Param);
+        Task<IResponse> ActualizarMetodoPagoLiquidacion(List<PagoLiquidacionUpdateDto> items);
         Task<ISingleResponse<FileNameString>> PrintPayrollPdf(string nombre, repnominapago modelo);
         Task<ISingleResponse<FileNameString>> PrintCotizacionPdf(List<Guid> ids, List<string>? selectedSkus = null);
         Task<ISingleResponse<FileNameString>> PrintCotizacionDesglosePdf(List<Guid> ids, List<string>? selectedSkus = null);

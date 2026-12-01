@@ -17,6 +17,7 @@ namespace Modelo.Entidades.Entradas.Odoo
         public DateTime? FechaIngreso { get; set; }
         public decimal? Salario { get; set; }
         public bool ActivoInss { get; set; } = false;
+        public bool OrigenArchivoInss { get; set; } = false;
         public AccionesEmp Accion { get; set; } = AccionesEmp.Ninguna;
 
     }

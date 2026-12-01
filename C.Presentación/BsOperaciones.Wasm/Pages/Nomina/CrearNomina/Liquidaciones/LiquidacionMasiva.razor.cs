@@ -28,6 +28,12 @@ namespace BsOperaciones.Pages.Nomina.CrearNomina.Liquidaciones
 
         protected override async Task OnInitializedAsync() => await CargarPendientes();
 
+        private static string NormalizarTipoPago(string? valor)
+        {
+            var v = valor?.Trim().ToUpperInvariant();
+            return (v == "CHEQUE" || v == "TRANSFERENCIA") ? v : "EFECTIVO";
+        }
+
         private async Task CargarPendientes()
         {
             isProcessing = true;
@@ -35,13 +41,25 @@ namespace BsOperaciones.Pages.Nomina.CrearNomina.Liquidaciones
             {
                 var result = await _mediator.Send(new GetPendingSeveranceQuery());
                 ListaPendientes = result.Model?.ToList() ?? new();
+                foreach (var item in ListaPendientes)
+                {
+                    item.tipo_pago = NormalizarTipoPago(item.tipo_pago);
+                    if (item.tipo_pago == "EFECTIVO")
+                        item.numero_cheque = string.Empty;
+                }
             }
             finally { isProcessing = false; }
         }
 
+        protected void OnTipoPagoChanged(SeveranceDetail item, string nuevoTipo)
+        {
+            item.tipo_pago = NormalizarTipoPago(nuevoTipo);
+            if (item.tipo_pago == "EFECTIVO")
+                item.numero_cheque = string.Empty;
+        }
+
         protected async Task AbrirDialogoEdicion(SeveranceDetail item)
         {
-            // Clonamos el objeto para evitar que cambios no guardados se vean en la grilla si cancela
             var itemClonado = JsonSerializer.Deserialize<SeveranceDetail>(JsonSerializer.Serialize(item));
 
             var parameters = new DialogParameters { ["Item"] = itemClonado };
@@ -91,7 +109,17 @@ namespace BsOperaciones.Pages.Nomina.CrearNomina.Liquidaciones
 
         protected async Task ProcesarLote()
         {
-            if (string.IsNullOrWhiteSpace(piv_nombre)) { Snackbar.Add("Debe ingresar un nombre para el lote.", Severity.Warning); return; }
+            if (string.IsNullOrWhiteSpace(piv_nombre))
+            {
+                Snackbar.Add("Debe ingresar un nombre para el lote.", Severity.Warning);
+                return;
+            }
+
+            foreach (var item in ListaPendientes)
+            {
+                item.tipo_pago = NormalizarTipoPago(item.tipo_pago);
+                item.numero_cheque = item.tipo_pago != "EFECTIVO" ? (item.numero_cheque?.Trim() ?? string.Empty) : string.Empty;
+            }
 
             isProcessing = true;
             try

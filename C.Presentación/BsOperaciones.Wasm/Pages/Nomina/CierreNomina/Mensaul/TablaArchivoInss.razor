@@ -24,6 +24,15 @@ else
             </MudPaper>
         </MudItem>
         <MudItem xs="12" sm="6" md="2">
+            <MudPaper Elevation="0" Class="pa-4 d-flex align-center gap-3" Style="background-color: #fef2f2; border-radius: 8px;">
+                <MudIcon Icon="@Icons.Material.Filled.PersonOff" Color="MudBlazor.Color.Error" Size="MudBlazor.Size.Large" />
+                <div>
+                    <MudText Typo="MudBlazor.Typo.caption" Color="MudBlazor.Color.Secondary">Altas del Mes (Excluidas)</MudText>
+                    <MudText Typo="MudBlazor.Typo.h6" Color="MudBlazor.Color.Error"><b>@TotalAltasExcluidas</b></MudText>
+                </div>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" sm="6" md="2">
             <MudPaper Elevation="0" Class="pa-4 d-flex align-center gap-3" Style="background-color: #f8fafc; border-radius: 8px;">
                 <MudIcon Icon="@Icons.Material.Filled.CheckCircleOutline" Color="MudBlazor.Color.Default" Size="MudBlazor.Size.Large" />
                 <div>
@@ -41,7 +50,7 @@ else
                 </div>
             </MudPaper>
         </MudItem>
-        <MudItem xs="12" sm="6" md="3">
+        <MudItem xs="12" sm="6" md="2">
             <MudPaper Elevation="0" Class="pa-4 d-flex align-center gap-3" Style="background-color: #fffbeb; border-radius: 8px;">
                 <MudIcon Icon="@Icons.Material.Filled.HourglassBottom" Color="MudBlazor.Color.Warning" Size="MudBlazor.Size.Large" />
                 <div>
@@ -50,7 +59,7 @@ else
                 </div>
             </MudPaper>
         </MudItem>
-        <MudItem xs="12" sm="6" md="3">
+        <MudItem xs="12" sm="6" md="2">
             <MudPaper Elevation="0" Class="pa-4 d-flex align-center gap-3" Style="background-color: #eff6ff; border-radius: 8px;">
                 <MudIcon Icon="@Icons.Material.Filled.UploadFile" Color="MudBlazor.Color.Info" Size="MudBlazor.Size.Large" />
                 <div>
@@ -70,7 +79,7 @@ else
                     <b>Estructura del Archivo de Novedades INSS (Turing | Newton)</b>
                 </MudText>
                 <MudText Typo="MudBlazor.Typo.caption" Color="MudBlazor.Color.Secondary">
-                    Solo se informan colaboradores con cambio de salario respecto al mes anterior o novedad 04
+                    Se excluyen las altas del mes a informar y colaboradores sin cambio de salario respecto al mes anterior
                 </MudText>
             </div>
             <MudSpacer />
@@ -128,6 +137,8 @@ else
     private bool _soloCambiosSalario = true;
 
     private List<InssReporteRow> FilasInss => InssReporteHelper.ObtenerFilasInss(NominaFinal, ListaActivos, NominaMesAnterior, Anio, Mes, _soloCambiosSalario);
+
+    private int TotalAltasExcluidas => InssReporteHelper.ContarAltasExcluidasMes(NominaFinal, ListaActivos, NominaMesAnterior, Anio, Mes);
 
     private int TotalOmitidos
     {

@@ -41,5 +41,7 @@ namespace Modelo.Entidades.Nomina
         public int anio { get; set; }
         public int mes { get; set; }
         public DateTime fecha_cierre { get; set; }
+        public string tipo_pago { get; set; } = "EFECTIVO";
+        public string numero_cheque { get; set; } = string.Empty;
     }
 }

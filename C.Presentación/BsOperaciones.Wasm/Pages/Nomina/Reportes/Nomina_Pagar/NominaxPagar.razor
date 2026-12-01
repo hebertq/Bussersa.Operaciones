@@ -18,7 +18,7 @@
 
         <MudGrid Spacing="3" Class="align-center">
             @* Selector de Nóminas Modernizado *@
-            <MudItem xs="12" md="8">
+            <MudItem xs="12" md="@(EsNominaLiquidacion ? 6 : 8)">
                 <MudSelect T="int" Label="Nóminas Activas"
                            Value="operacion"
                            ValueChanged="OnChangeNomina"
@@ -34,8 +34,20 @@
             </MudItem>
 
             @* Botones de Acción Agrupados *@
-            <MudItem xs="12" md="4">
+            <MudItem xs="12" md="@(EsNominaLiquidacion ? 6 : 4)">
                 <MudStack Row="true" Spacing="2">
+                    @if (EsNominaLiquidacion)
+                    {
+                        <MudButton Variant="MudBlazor.Variant.Filled"
+                                   Color="MudBlazor.Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Save"
+                                   OnClick="GuardarTodosMetodosPago"
+                                   Disabled="@BotonEnabled"
+                                   FullWidth="true"
+                                   Style="height: 56px; border-radius: 12px;">
+                            GUARDAR PAGOS
+                        </MudButton>
+                    }
                     <MudButton Variant="MudBlazor.Variant.Filled"
                                Color="MudBlazor.Color.Error"
                                StartIcon="@Icons.Material.Filled.PictureAsPdf"
@@ -64,8 +76,14 @@
                  QuickFilter="@_quickFilter" Dense="true" Elevation="0">
         <ToolBarContent>
             <MudText Typo="MudBlazor.Typo.h6">Detalle de Pagos</MudText>
+            @if (EsNominaLiquidacion)
+            {
+                <MudChip Color="MudBlazor.Color.Info" Variant="MudBlazor.Variant.Outlined" Size="MudBlazor.Size.Small" Class="ml-3">
+                    Nómina de Liquidación
+                </MudChip>
+            }
             <MudSpacer />
-            <MudTextField @bind-Value="_searchString" Placeholder="Buscar por cédula o nombre..."
+            <MudTextField @bind-Value="_searchString" Placeholder="Buscar por cédula, nombre o referencia..."
                           Adornment="MudBlazor.Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
                           IconSize="MudBlazor.Size.Medium" Class="mt-0" Immediate="true" />
         </ToolBarContent>
@@ -82,6 +100,44 @@
                     <MudText Typo="MudBlazor.Typo.subtitle2" Style="font-weight: bold; color: var(--mud-palette-primary);">Neto a Pagar</MudText>
                 </HeaderTemplate>
             </PropertyColumn>
+
+            @if (EsNominaLiquidacion)
+            {
+                <TemplateColumn Title="Tipo de Pago" HeaderStyle="min-width: 165px;">
+                    <CellTemplate>
+                        <MudSelect T="string"
+                                   Value="@(string.Equals(context.Item.tipo_pago, "CHEQUE", StringComparison.OrdinalIgnoreCase) ? "CHEQUE" : (string.Equals(context.Item.tipo_pago, "TRANSFERENCIA", StringComparison.OrdinalIgnoreCase) ? "TRANSFERENCIA" : "EFECTIVO"))"
+                                   ValueChanged="@((string val) => OnCambiarTipoPagoFila(context.Item, val))"
+                                   Variant="MudBlazor.Variant.Outlined"
+                                   Margin="MudBlazor.Margin.Dense"
+                                   Dense="true">
+                            <MudSelectItem Value="@("EFECTIVO")">Efectivo</MudSelectItem>
+                            <MudSelectItem Value="@("CHEQUE")">Cheque</MudSelectItem>
+                            <MudSelectItem Value="@("TRANSFERENCIA")">Transferencia</MudSelectItem>
+                        </MudSelect>
+                    </CellTemplate>
+                </TemplateColumn>
+
+                <TemplateColumn Title="Referencia" HeaderStyle="min-width: 175px;">
+                    <CellTemplate>
+                        @if (string.Equals(context.Item.tipo_pago, "CHEQUE", StringComparison.OrdinalIgnoreCase)
+                          || string.Equals(context.Item.tipo_pago, "TRANSFERENCIA", StringComparison.OrdinalIgnoreCase))
+                        {
+                            <MudTextField T="string"
+                                          @bind-Value="context.Item.numero_cheque"
+                                          Placeholder="@(string.Equals(context.Item.tipo_pago, "TRANSFERENCIA", StringComparison.OrdinalIgnoreCase) ? "Ref. transferencia..." : "Ingrese N° cheque...")"
+                                          Variant="MudBlazor.Variant.Outlined"
+                                          Margin="MudBlazor.Margin.Dense"
+                                          Immediate="true"
+                                          OnBlur="@(() => GuardarMetodoPagoFila(context.Item))" />
+                        }
+                        else
+                        {
+                            <MudText Typo="MudBlazor.Typo.caption" Style="color: #94a3b8;">— (Efectivo)</MudText>
+                        }
+                    </CellTemplate>
+                </TemplateColumn>
+            }
         </Columns>
         <PagerContent>
             <MudDataGridPager T="nominatype" />

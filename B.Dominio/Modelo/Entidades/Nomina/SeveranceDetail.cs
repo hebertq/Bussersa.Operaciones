@@ -17,5 +17,7 @@
         public decimal otrosingre { get; set; }
         public decimal prestamos { get; set; }
         public decimal otrasdeduc { get; set; }
+        public string tipo_pago { get; set; } = "EFECTIVO";
+        public string numero_cheque { get; set; } = string.Empty;
     }
 }

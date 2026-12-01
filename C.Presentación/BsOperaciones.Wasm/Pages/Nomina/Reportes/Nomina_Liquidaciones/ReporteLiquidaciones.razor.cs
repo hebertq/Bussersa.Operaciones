@@ -71,6 +71,8 @@ namespace BsOperaciones.Pages.Nomina.Reportes.Nomina_Liquidaciones
             public decimal Otras_Deducciones { get; set; }
             public decimal Total_Deducciones { get; set; }
             public decimal Total_Neto_Pagar { get; set; }
+            public string Tipo_Pago { get; set; } = "EFECTIVO";
+            public string Numero_Cheque { get; set; } = string.Empty;
         }
 
         protected override async Task OnInitializedAsync()
@@ -91,7 +93,6 @@ namespace BsOperaciones.Pages.Nomina.Reportes.Nomina_Liquidaciones
                     AllLiquidaciones = response.Model;
                     LiquidacionesList = response.Model;
 
-                    // Extraer clientes únicos para el combo si no está filtrado
                     if (clienteId == 0)
                     {
                         ClientesList = AllLiquidaciones
@@ -134,44 +135,50 @@ namespace BsOperaciones.Pages.Nomina.Reportes.Nomina_Liquidaciones
                 string periodoNombre = mes > 0 ? $"{anio}_{mes:00}" : $"{anio}_Anual";
                 string nombre = $"Reporte_Liquidaciones_{periodoNombre}";
 
-                var exportList = LiquidacionesList.Select(x => new SettlementReportExportDto
+                var exportList = LiquidacionesList.Select(x =>
                 {
-                    Lote = x.lote_nombre,
-                    No_Empleado = x.no_empleado,
-                    Colaborador = x.empleado_nombre,
-                    Cedula = x.cedula,
-                    Cliente = x.cliente_nombre,
-                    Fecha_Ingreso = x.fecha_ingreso?.ToString("yyyy-MM-dd") ?? "",
-                    Fecha_Salida = x.fecha_salida?.ToString("yyyy-MM-dd") ?? "",
-                    Fecha_Liquidacion = x.fecha_liquidacion.ToString("yyyy-MM-dd"),
-                    Salario_Base = x.salario_base,
-                    Dias_Laborados = x.dias_laborados,
-                    Salario_Ordinario = x.salario_ordinario_monto,
-                    Horas_Extras = x.horas_extras_monto,
-                    Dias_Vacaciones = x.dias_vacaciones,
-                    Monto_Vacaciones = x.vacaciones_monto,
-                    Dias_Aguinaldo = x.dias_aguinaldo,
-                    Monto_Aguinaldo = x.aguinaldo_monto,
-                    Dias_Indemnizacion = x.dias_indemnizacion,
-                    Monto_Indemnizacion = x.indemnizacion_monto,
-                    Viatico_Transporte = x.viatico_transporte,
-                    Viatico_Alimentacion = x.viatico_alimentacion,
-                    Viatico_Combustible = x.viatico_combustible,
-                    Otros_Ingresos = x.otros_ingresos,
-                    Total_Devengado = x.total_devengado,
-                    INSS_Laboral = x.inss_laboral,
-                    IR_Laboral = x.ir_laboral,
-                    Prestamos = x.prestamos_deduccion,
-                    Otras_Deducciones = x.otras_deducciones,
-                    Total_Deducciones = x.total_deducciones,
-                    Total_Neto_Pagar = x.total_neto
+                    bool esCheque = string.Equals(x.tipo_pago, "CHEQUE", StringComparison.OrdinalIgnoreCase);
+                    bool esTransf = string.Equals(x.tipo_pago, "TRANSFERENCIA", StringComparison.OrdinalIgnoreCase);
+                    return new SettlementReportExportDto
+                    {
+                        Lote = x.lote_nombre,
+                        No_Empleado = x.no_empleado,
+                        Colaborador = x.empleado_nombre,
+                        Cedula = x.cedula,
+                        Cliente = x.cliente_nombre,
+                        Fecha_Ingreso = x.fecha_ingreso?.ToString("yyyy-MM-dd") ?? "",
+                        Fecha_Salida = x.fecha_salida?.ToString("yyyy-MM-dd") ?? "",
+                        Fecha_Liquidacion = x.fecha_liquidacion.ToString("yyyy-MM-dd"),
+                        Salario_Base = x.salario_base,
+                        Dias_Laborados = x.dias_laborados,
+                        Salario_Ordinario = x.salario_ordinario_monto,
+                        Horas_Extras = x.horas_extras_monto,
+                        Dias_Vacaciones = x.dias_vacaciones,
+                        Monto_Vacaciones = x.vacaciones_monto,
+                        Dias_Aguinaldo = x.dias_aguinaldo,
+                        Monto_Aguinaldo = x.aguinaldo_monto,
+                        Dias_Indemnizacion = x.dias_indemnizacion,
+                        Monto_Indemnizacion = x.indemnizacion_monto,
+                        Viatico_Transporte = x.viatico_transporte,
+                        Viatico_Alimentacion = x.viatico_alimentacion,
+                        Viatico_Combustible = x.viatico_combustible,
+                        Otros_Ingresos = x.otros_ingresos,
+                        Total_Devengado = x.total_devengado,
+                        INSS_Laboral = x.inss_laboral,
+                        IR_Laboral = x.ir_laboral,
+                        Prestamos = x.prestamos_deduccion,
+                        Otras_Deducciones = x.otras_deducciones,
+                        Total_Deducciones = x.total_deducciones,
+                        Total_Neto_Pagar = x.total_neto,
+                        Tipo_Pago = esCheque ? "Cheque" : (esTransf ? "Transferencia" : "Efectivo"),
+                        Numero_Cheque = (esCheque || esTransf) ? (x.numero_cheque ?? string.Empty) : string.Empty
+                    };
                 }).ToList();
 
                 ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
                 using var pack = new ExcelPackage();
                 var ws = pack.Workbook.Worksheets.Add("Liquidaciones");
 
-                // Encabezados exactos requeridos
                 string[] headers = new[]
                 {
                     "Lote", "No empleado", "Colaborador", "Cédula", "Cliente",
@@ -181,10 +188,10 @@ namespace BsOperaciones.Pages.Nomina.Reportes.Nomina_Liquidaciones
                     "Días indemnización", "Monto indemnización",
                     "Viático transporte", "Viático alimentación", "Viático combustible", "Otros ingresos",
                     "Total devengado", "INSS laboral", "IR laboral", "Préstamos deducción",
-                    "Otras deducciones", "Total deducciones", "Total neto"
+                    "Otras deducciones", "Total deducciones", "Total neto",
+                    "Tipo de pago", "Referencia"
                 };
 
-                // Título corporativo
                 ws.Cells["A2:G2"].Merge = true;
                 ws.Cells["A2"].Value = "BUSSERSA - REPORTE DE LIQUIDACIONES";
                 ws.Cells["A2"].Style.Font.Size = 13;
@@ -238,18 +245,19 @@ namespace BsOperaciones.Pages.Nomina.Reportes.Nomina_Liquidaciones
                     ws.Cells[row, 27].Value = item.Otras_Deducciones;
                     ws.Cells[row, 28].Value = item.Total_Deducciones;
                     ws.Cells[row, 29].Value = item.Total_Neto_Pagar;
+                    ws.Cells[row, 30].Value = item.Tipo_Pago;
+                    ws.Cells[row, 31].Value = item.Numero_Cheque;
                     row++;
                 }
 
                 if (row > 5)
                 {
-                    // No empleado centrado
                     ws.Cells[5, 2, row - 1, 2].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
-                    // Fechas en formato texto garantizado yyyy-MM-dd
                     ws.Cells[5, 6, row - 1, 8].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
                     ws.Cells[5, 6, row - 1, 8].Style.Numberformat.Format = "@";
-                    // Columnas numéricas con formato moneda/número
                     ws.Cells[5, 9, row - 1, 29].Style.Numberformat.Format = "#,##0.00";
+                    ws.Cells[5, 30, row - 1, 31].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+                    ws.Cells[5, 31, row - 1, 31].Style.Numberformat.Format = "@";
                 }
 
                 ws.Cells[4, 1, Math.Max(5, row - 1), headers.Length].AutoFitColumns();
@@ -276,6 +284,8 @@ namespace BsOperaciones.Pages.Nomina.Reportes.Nomina_Liquidaciones
                    (x.cedula?.Contains(_searchString, StringComparison.OrdinalIgnoreCase) ?? false) ||
                    (x.lote_nombre?.Contains(_searchString, StringComparison.OrdinalIgnoreCase) ?? false) ||
                    (x.cliente_nombre?.Contains(_searchString, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                   (x.tipo_pago?.Contains(_searchString, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                   (x.numero_cheque?.Contains(_searchString, StringComparison.OrdinalIgnoreCase) ?? false) ||
                    x.no_empleado.ToString().Contains(_searchString);
         };
     }

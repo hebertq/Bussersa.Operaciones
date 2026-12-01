@@ -100,7 +100,9 @@
 
         <MudTabPanel Text="Conciliación y Cierre">
             <ConciliacionMontos @bind-Anio="_anioGlobal"
+                                @bind-Anio:after="CargarNominaMesAnterior"
                                 @bind-Mes="_mesGlobal"
+                                @bind-Mes:after="CargarNominaMesAnterior"
                                 NominaFinalGlobal="_nominaFinalGlobal"
                                 ListaActivos="ListaAseguradosParaInss"
                                 OnProcessing="@((bool loading) => isloaddata = loading)"

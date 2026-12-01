@@ -225,6 +225,7 @@ namespace BsOperaciones.Pages.Nomina.CierreNomina.Mensaul
                                        FechaIngreso = ei.FechaIngreso ?? ea.FechaIngreso,
                                        Salario = ei.Salario ?? ea.Salario,
                                        ActivoInss = true,
+                                       OrigenArchivoInss = ei.FechaIngreso.HasValue,
                                        Accion = (ea.NoInss != ei.NoInss && ei.NoInss > 0) ? AccionesEmp.NoInss : ea.Accion,
                                    }).ToList();
 
@@ -247,6 +248,7 @@ namespace BsOperaciones.Pages.Nomina.CierreNomina.Mensaul
                                        FechaIngreso = ei.FechaIngreso ?? ea.FechaIngreso,
                                        Salario = ei.Salario ?? ea.Salario,
                                        ActivoInss = true,
+                                       OrigenArchivoInss = ei.FechaIngreso.HasValue,
                                        Accion = (!string.IsNullOrWhiteSpace(ea.NoCedula) && !string.IsNullOrWhiteSpace(ei.NoCedula) && ea.NoCedula.Trim().ToLower() != ei.NoCedula.Trim().ToLower()) ? AccionesEmp.Cedula : ea.Accion,
                                    }).ToList();
 
@@ -279,6 +281,7 @@ namespace BsOperaciones.Pages.Nomina.CierreNomina.Mensaul
                                       FechaIngreso = ei.FechaIngreso,
                                       Salario = ei.Salario,
                                       ActivoInss = true,
+                                      OrigenArchivoInss = ei.FechaIngreso.HasValue,
                                       Accion = AccionesEmp.NoActivoAdmin
                                   }).ToList();
 
