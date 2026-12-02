@@ -149,7 +149,7 @@ namespace BsOperaciones.Pages.Nomina.CierreNomina.Mensaul
             }
         }
 
-        protected async void HandleNominaGenerated(List<NominaMensualReportar> nomina)
+        protected async Task HandleNominaGenerated(List<NominaMensualReportar> nomina)
         {
             _nominaFinalGlobal = nomina;
             await CargarNominaMesAnterior();

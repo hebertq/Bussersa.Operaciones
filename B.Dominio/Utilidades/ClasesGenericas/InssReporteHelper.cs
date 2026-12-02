@@ -246,9 +246,19 @@ namespace Utilidades.ClasesGenericas
             if (anteriorList == null || !anteriorList.Any()) return null;
 
             string cNss = CleanInss(item.emp_noinss);
-            return anteriorList.FirstOrDefault(p =>
+            var match = anteriorList.FirstOrDefault(p =>
                 (!string.IsNullOrWhiteSpace(cNss) && cNss != "0" && CleanInss(p.emp_noinss) == cNss) ||
                 (item.emp_nomina > 0 && p.emp_nomina == item.emp_nomina));
+
+            if (match == null && !string.IsNullOrWhiteSpace(item.emp_nombre))
+            {
+                string nomNorm = item.emp_nombre.Trim().ToLowerInvariant().Replace(" ", "");
+                match = anteriorList.FirstOrDefault(p =>
+                    !string.IsNullOrWhiteSpace(p.emp_nombre) &&
+                    p.emp_nombre.Trim().ToLowerInvariant().Replace(" ", "") == nomNorm);
+            }
+
+            return match;
         }
 
         /// <summary>
@@ -429,31 +439,68 @@ namespace Utilidades.ClasesGenericas
                 decimal salMensual = tipoNovedad == "04" ? 0m : (item.emp_sal_fijo ?? 0m);
 
                 // REGLA CRÍTICA USUARIO / INSS:
-                // Validar contra el mes anterior los deducibles: si es el mismo del mes pasado no debemos informarlo
-                // en la plantilla a subir al INSS, solo debemos informar los que sufrieron cambios en el salario.
+                // Validar contra el mes anterior los deducibles: si el salario a cotizar del mes a informar
+                // es igual al salario vigente del mes anterior, NO debemos informar movimiento en el archivo INSS.
                 decimal? salAnterior = null;
 
-                // 1. Buscar en la nómina del mes anterior cerrada en BD
-                if (prev != null)
-                {
-                    decimal prevDeduc = (prev.emp_ingresos_deducir.HasValue && prev.emp_ingresos_deducir.Value > 0)
-                        ? prev.emp_ingresos_deducir.Value
-                        : (prev.emp_sal_fijo ?? prev.emp_sal_basico ?? 0m);
-                    salAnterior = Math.Round(prevDeduc, 2);
-                }
-
-                // 2. Si no se encontró en nómina previa de BD, validar contra Salario del archivo de activos del INSS
-                if (!salAnterior.HasValue && match?.Salario.HasValue == true && match.Salario.Value > 0)
+                // 1. Si proviene del padrón/factura oficial de asegurados activos del INSS con Salario vigente (> 0),
+                //    ese monto refleja directamente el salario mensual inscrito en el portal del INSS.
+                if (match?.Salario.HasValue == true && match.Salario.Value > 0)
                 {
                     salAnterior = Math.Round(match.Salario.Value, 2);
                 }
 
-                bool esMismoSalario = false;
-                if (tipoNovedad == "03" && salAnterior.HasValue)
+                // 2. Validar contra la nómina cerrada del mes inmediato anterior en BD:
+                //    - Si en el mes anterior laboró mes completo (> 28 días, Novedad 03), su salario vigente en INSS quedó en prevDeduc.
+                //    - Si en el mes anterior tuvo período parcial (<= 28 días: alta a mitad de mes o Novedad 04),
+                //      la Novedad 04 no cambia el salario mensual fijo registrado en el INSS (emp_sal_fijo).
+                if (!salAnterior.HasValue && prev != null)
                 {
-                    if (Math.Abs(Math.Round(salDevengado, 2) - salAnterior.Value) < 0.01m)
+                    decimal prevDeduc = (prev.emp_ingresos_deducir.HasValue && prev.emp_ingresos_deducir.Value > 0)
+                        ? prev.emp_ingresos_deducir.Value
+                        : (prev.emp_sal_fijo ?? prev.emp_sal_basico ?? 0m);
+
+                    bool prevFueMesCompleto = (prev.emp_diaslab ?? 0m) > 28m;
+                    if (prevFueMesCompleto)
+                    {
+                        salAnterior = Math.Round(prevDeduc, 2);
+                    }
+                    else
+                    {
+                        decimal prevSalFijoRegistrado = (prev.emp_sal_fijo.HasValue && prev.emp_sal_fijo.Value > 0m)
+                            ? prev.emp_sal_fijo.Value
+                            : prevDeduc;
+                        salAnterior = Math.Round(prevSalFijoRegistrado, 2);
+                    }
+                }
+
+                // 3. Si no apareció en el cierre del mes anterior (p. ej. ingresos entre el día 24 y 31 tras el corte
+                //    de planilla anterior, dados de alta ante el INSS con su salario fijo contractual), comparar contra emp_sal_fijo.
+                if (!salAnterior.HasValue && item.emp_sal_fijo.HasValue && item.emp_sal_fijo.Value > 0m)
+                {
+                    salAnterior = Math.Round(item.emp_sal_fijo.Value, 2);
+                }
+
+                bool esMismoSalario = false;
+                decimal salDevengadoRedondeado = Math.Round(salDevengado, 2);
+                if (salAnterior.HasValue)
+                {
+                    if (Math.Abs(salDevengadoRedondeado - salAnterior.Value) < 0.01m)
                     {
                         esMismoSalario = true;
+                    }
+                    else if (prev != null)
+                    {
+                        decimal prevDeducExacto = Math.Round(
+                            (prev.emp_ingresos_deducir.HasValue && prev.emp_ingresos_deducir.Value > 0)
+                                ? prev.emp_ingresos_deducir.Value
+                                : (prev.emp_sal_fijo ?? prev.emp_sal_basico ?? 0m), 2);
+                        decimal salFijoActual = Math.Round(item.emp_sal_fijo ?? 0m, 2);
+                        if (Math.Abs(salDevengadoRedondeado - prevDeducExacto) < 0.01m &&
+                            (salFijoActual <= 0m || salDevengadoRedondeado >= salFijoActual - 0.01m))
+                        {
+                            esMismoSalario = true;
+                        }
                     }
                 }
 

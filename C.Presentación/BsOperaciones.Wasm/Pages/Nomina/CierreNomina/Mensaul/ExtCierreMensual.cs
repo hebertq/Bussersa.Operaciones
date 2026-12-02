@@ -181,7 +181,7 @@ namespace BsOperaciones.Pages.Nomina.CierreNomina.Mensaul
                                     SegundoNombre = GetStringVal(myRow, "Segundo_Nombre", "Segundo Nombre", "SegundoNombre", "s-nombre", "s_nombre", "snombre", "SNombre", "Nombre 2", "Nombre2"),
                                     SegundoApellido = GetStringVal(myRow, "Segundo_Apellido", "Segundo Apellido", "SegundoApellido", "s-apellido", "s_apellido", "sapellido", "SApellido", "Apellido 2", "Apellido2"),
                                     FechaIngreso = GetDateTimeVal(myRow, "Fecha de Ingreso", "Fecha_de_Ingreso", "FechaIngreso", "Fecha_Ingreso", "fec_ingreso", "fec_inicio", "Fecha Inicio", "Ingreso", "FecIngreso"),
-                                    Salario = GetDecimalVal(myRow, "Salario", "salario", "Salario_Actual", "SalarioActual", "Sueldo", "Salario Devengado", "SalarioDevengado")
+                                    Salario = GetDecimalVal(myRow, "Salario", "salario", "Salario_Actual", "SalarioActual", "Sueldo", "Salario Devengado", "SalarioDevengado", "Salario Cotizado", "SalarioCotizado", "Salario_Cotizado")
                                 }).ToList();
 
                 // Post-proceso para completar nombres si vinieron en una columna combinada
