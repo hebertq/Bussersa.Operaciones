@@ -158,7 +158,8 @@ namespace BsOperaciones.Pages.Nomina.CierreNomina.Mensaul
                         }
                     }
 
-                    string semanasCalculadas = InssReporteHelper.CalcularSemanasInss(fecInicioEfectivo, x.fec_fin, x.emp_diaslab ?? 0, _anioSeleccionado, _mesSeleccionado);
+                    bool esMesComp = (x.emp_diaslab ?? 0m) > 28m || (salBase > 0m && Math.Round(deduciblesFinal, 2) >= Math.Round(salBase, 2) - 0.01m);
+                    string semanasCalculadas = InssReporteHelper.CalcularSemanasInss(fecInicioEfectivo, x.fec_fin, x.emp_diaslab ?? 0, _anioSeleccionado, _mesSeleccionado, esMesComp);
 
                     return new
                     {
@@ -168,7 +169,7 @@ namespace BsOperaciones.Pages.Nomina.CierreNomina.Mensaul
                         EmpId = x.emp_nomina,
                         No_Inss = decimal.TryParse(x.emp_noinss, out decimal vInss) ? Convert.ToInt64(vInss) : 0,
                         Nombre = x.emp_nombre,
-                        Novedad = (x.emp_diaslab ?? 0) > 28 ? "03" : "04",
+                        Novedad = esMesComp ? "03" : "04",
                         Semanas = semanasCalculadas,
                         DiasLab = x.emp_diaslab,
                         ExtrasLab = extrasLabRep,

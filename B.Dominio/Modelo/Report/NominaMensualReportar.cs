@@ -61,7 +61,10 @@ namespace Modelo.Report
             }
         }
 
-        public string emp_tipo_novedad => (emp_diaslab ?? 0) > 28 ? "03" : "04";
+        public string emp_tipo_novedad =>
+            ((emp_diaslab ?? 0m) > 28m || ((emp_sal_fijo ?? 0m) > 0m && Math.Round(emp_ingresos_deducir ?? 0m, 2) >= Math.Round(emp_sal_fijo ?? 0m, 2) - 0.01m))
+                ? "03"
+                : "04";
 
         // Pago final 
         public decimal? emp_pago_reportar

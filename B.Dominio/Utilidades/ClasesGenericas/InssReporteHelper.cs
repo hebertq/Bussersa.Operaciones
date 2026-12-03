@@ -110,9 +110,10 @@ namespace Utilidades.ClasesGenericas
 
         /// <summary>
         /// Calcula la cadena binaria de 5 posiciones de semanas trabajadas para el INSS ('11111', '11110', '00100', etc.)
-        /// asegurando que NUNCA se marquen semanas anteriores a la fecha de ingreso ni posteriores al retiro.
+        /// asegurando que NUNCA se marquen semanas anteriores a la fecha de ingreso ni posteriores al retiro,
+        /// y que en períodos incompletos (Novedad 04) NUNCA se marquen todas las semanas del mes (máx. totalSemanasMes - 1).
         /// </summary>
-        public static string CalcularSemanasInss(DateTime? fecInicio, DateTime? fecFin, decimal diasLab, int anio, int mes)
+        public static string CalcularSemanasInss(DateTime? fecInicio, DateTime? fecFin, decimal diasLab, int anio, int mes, bool esMesCompleto = false)
         {
             var primerDiaMes = new DateTime(anio, mes, 1);
             int diasEnMes = DateTime.DaysInMonth(anio, mes);
@@ -123,8 +124,8 @@ namespace Utilidades.ClasesGenericas
 
             if (diasLab <= 0) return "00000";
 
-            // Si laboró más de 28 días, es mes completo:
-            if (diasLab > 28)
+            // Si laboró más de 28 días o completó su salario fijo mensual, es mes completo (Novedad 03):
+            if (diasLab > 28 || esMesCompleto)
             {
                 return totalSemanasMes == 4 ? "11110" : "11111";
             }
@@ -170,7 +171,12 @@ namespace Utilidades.ClasesGenericas
                 _ => totalSemanasMes
             };
 
-            int aMarcar = Math.Min(semanasPorDias, elegibles.Count);
+            // REGLA OFICIAL INSS (Turing | Newton):
+            // "NO SE PUEDEN MARCAR TODAS LAS SEMANAS PARA PERIODO INCOMPLETO".
+            // Para Novedad 04 (período incompleto), el tope máximo permitido es (totalSemanasMes - 1):
+            // 3 semanas ('11100') en meses de 4 sábados y 4 semanas ('11110') en meses de 5 sábados.
+            int maxSemanasIncompleto = Math.Max(1, totalSemanasMes - 1);
+            int aMarcar = Math.Min(Math.Min(semanasPorDias, elegibles.Count), maxSemanasIncompleto);
             if (aMarcar <= 0 && elegibles.Any()) aMarcar = 1;
 
             var resultado = new char[5] { '0', '0', '0', '0', '0' };
@@ -386,7 +392,18 @@ namespace Utilidades.ClasesGenericas
                 }
 
                 decimal dias = item.emp_diaslab ?? 0;
-                bool esMayor28 = dias > 28;
+                decimal salFijoContrato = item.emp_sal_fijo ?? 0m;
+
+                // REGLA OFICIAL INSS: Sal-Devengado a cotizar ante el INSS (monto deducible sujeto a aporte)
+                // Se reporta el salario deducible (emp_ingresos_deducir) equivalente al salario fijo o completado con extras/otros ingresos
+                decimal salDevengado = (item.emp_ingresos_deducir.HasValue && item.emp_ingresos_deducir.Value > 0)
+                    ? item.emp_ingresos_deducir.Value
+                    : (salFijoContrato > 0m ? salFijoContrato : (item.emp_sal_basico ?? 0m));
+                if (salDevengado < 0) salDevengado = 0m;
+
+                // Es mes completo (Novedad 03) si laboró > 28 días O si completó el 100% de su salario fijo mensual cotizable
+                bool completoSalarioFijo = salFijoContrato > 0m && Math.Round(salDevengado, 2) >= Math.Round(salFijoContrato, 2) - 0.01m;
+                bool esMesCompleto = dias > 28m || completoSalarioFijo;
 
                 // REGLA CRÍTICA OFICIAL INSS:
                 // Si el colaborador tiene fecha de ingreso reportada ante el INSS en el archivo de activos cargado,
@@ -406,13 +423,13 @@ namespace Utilidades.ClasesGenericas
                                       fecInicioEfectivo.Value.Month == mesCalc &&
                                       prev == null;
 
-                // Cálculo congruente de semanas sin marcar antes de la fecha de ingreso
-                string semanasStr = CalcularSemanasInss(esNuevoIngreso ? fecInicioEfectivo : null, item.fec_fin, dias, anioCalc, mesCalc);
+                // Cálculo congruente de semanas (para Novedad 04 nunca marca todas las semanas del mes)
+                string semanasStr = CalcularSemanasInss(esNuevoIngreso ? fecInicioEfectivo : null, item.fec_fin, dias, anioCalc, mesCalc, esMesCompleto);
 
                 string tipoNovedad;
                 string fechaStr;
 
-                if (esMayor28)
+                if (esMesCompleto)
                 {
                     tipoNovedad = "03"; // Mes completo / Salario ordinario
                     fechaStr = $"{anioCalc:D4}-{mesCalc:D2}-01";
@@ -425,18 +442,10 @@ namespace Utilidades.ClasesGenericas
                         : $"{anioCalc:D4}-{mesCalc:D2}-01";
                 }
 
-                // REGLA OFICIAL INSS: Sal-Devengado a cotizar ante el INSS (monto deducible sujeto a aporte)
-                // Se reporta el salario deducible (emp_ingresos_deducir) equivalente al salario fijo o completado con extras/otros ingresos
-                decimal salDevengado = (item.emp_ingresos_deducir.HasValue && item.emp_ingresos_deducir.Value > 0)
-                    ? item.emp_ingresos_deducir.Value
-                    : (item.emp_sal_fijo ?? item.emp_sal_basico ?? 0m);
-                if (salDevengado < 0) salDevengado = 0m;
-
                 // REGLA OFICIAL INSS (Turing | Newton):
-                // Cuando se reporta Novedad 04 (período incompleto / ausencias / subsidios / días <= 28),
-                // el campo sal-mensual debe ser estrictamente 0.00 según los requisitos del INSS.
+                // Cuando se reporta Novedad 04 (período incompleto), sal-mensual debe ser estrictamente 0.00.
                 // Para Novedad 03 (Mes completo), sal-mensual es el salario mensual pactado (emp_sal_fijo).
-                decimal salMensual = tipoNovedad == "04" ? 0m : (item.emp_sal_fijo ?? 0m);
+                decimal salMensual = tipoNovedad == "04" ? 0m : (salFijoContrato > 0m ? salFijoContrato : salDevengado);
 
                 // REGLA CRÍTICA USUARIO / INSS:
                 // Validar contra el mes anterior los deducibles: si el salario a cotizar del mes a informar

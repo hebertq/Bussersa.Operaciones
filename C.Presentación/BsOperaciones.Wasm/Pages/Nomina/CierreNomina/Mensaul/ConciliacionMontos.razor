@@ -119,7 +119,7 @@
                 </TemplateColumn>
                 <TemplateColumn Title="Semanas">
                     <CellTemplate>
-                        <span class="font-monospace">@(InssReporteHelper.CalcularSemanasInss(context.Item.fec_inicio, context.Item.fec_fin, context.Item.emp_diaslab ?? 0, _anioSeleccionado, _mesSeleccionado))</span>
+                        <span class="font-monospace">@(InssReporteHelper.CalcularSemanasInss(context.Item.fec_inicio, context.Item.fec_fin, context.Item.emp_diaslab ?? 0, _anioSeleccionado, _mesSeleccionado, context.Item.emp_tipo_novedad == "03"))</span>
                     </CellTemplate>
                 </TemplateColumn>
                 <PropertyColumn Property="x => x.emp_diaslab" Title="Días Lab." />
