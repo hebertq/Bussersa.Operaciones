@@ -180,6 +180,13 @@ namespace BsOperaciones.Pages.Comercial
             return Math.Ceiling(costoFijoTurnoConMerma / margenContrib);
         }
 
+        private decimal GetItemMinGarantizadoUnits(CotizacionProduccionDetalle item)
+        {
+            if (item.ProduccionDiaria <= 0) return 0m;
+            decimal eq = GetItemBreakevenUnits(item);
+            return Math.Min(item.ProduccionDiaria, Math.Max(Math.Ceiling(item.ProduccionDiaria * 0.80m), Math.Ceiling(eq * 1.15m)));
+        }
+
         private decimal CalculatedUnidadesPorHora => CurrentHorasTurno > 0m
             ? Math.Round((decimal)produccionDiaria / CurrentHorasTurno, 1)
             : produccionDiaria;
@@ -1924,6 +1931,31 @@ namespace BsOperaciones.Pages.Comercial
                 warnDecStyle.FillForegroundColor = NPOI.HSSF.Util.HSSFColor.LightYellow.Index;
                 warnDecStyle.FillPattern = NPOI.SS.UserModel.FillPattern.SolidForeground;
 
+                var minGarFont = workbook.CreateFont();
+                minGarFont.IsBold = true;
+                minGarFont.FontHeightInPoints = 10;
+                minGarFont.Color = NPOI.HSSF.Util.HSSFColor.DarkBlue.Index;
+
+                var headerMinGarStyle = workbook.CreateCellStyle();
+                headerMinGarStyle.SetFont(headerFont);
+                headerMinGarStyle.FillForegroundColor = NPOI.HSSF.Util.HSSFColor.Indigo.Index;
+                headerMinGarStyle.FillPattern = NPOI.SS.UserModel.FillPattern.SolidForeground;
+                headerMinGarStyle.Alignment = NPOI.SS.UserModel.HorizontalAlignment.Center;
+                headerMinGarStyle.VerticalAlignment = NPOI.SS.UserModel.VerticalAlignment.Center;
+                headerMinGarStyle.WrapText = true;
+
+                var minGarIntStyle = workbook.CreateCellStyle();
+                minGarIntStyle.SetFont(minGarFont);
+                minGarIntStyle.DataFormat = df.GetFormat("#,##0");
+                minGarIntStyle.FillForegroundColor = NPOI.HSSF.Util.HSSFColor.PaleBlue.Index;
+                minGarIntStyle.FillPattern = NPOI.SS.UserModel.FillPattern.SolidForeground;
+
+                var minGarCurrStyle = workbook.CreateCellStyle();
+                minGarCurrStyle.SetFont(minGarFont);
+                minGarCurrStyle.DataFormat = df.GetFormat("\"C$\" #,##0.00");
+                minGarCurrStyle.FillForegroundColor = NPOI.HSSF.Util.HSSFColor.PaleBlue.Index;
+                minGarCurrStyle.FillPattern = NPOI.SS.UserModel.FillPattern.SolidForeground;
+
                 var curr2Style = workbook.CreateCellStyle();
                 curr2Style.DataFormat = df.GetFormat("\"C$\" #,##0.00");
 
@@ -1964,48 +1996,52 @@ namespace BsOperaciones.Pages.Comercial
                 // Fila 0: Título Ejecutivo
                 var r0 = sheet.CreateRow(0);
                 r0.HeightInPoints = 26;
-                for (int i = 0; i <= 21; i++)
+                for (int i = 0; i <= 25; i++)
                 {
                     var bc = r0.CreateCell(i);
                     bc.CellStyle = bannerStyle;
                 }
                 r0.GetCell(0).SetCellValue($"BUSSERSA — {reportTitle.ToUpperInvariant()}");
-                sheet.AddMergedRegion(new NPOI.SS.Util.CellRangeAddress(0, 0, 0, 21));
+                sheet.AddMergedRegion(new NPOI.SS.Util.CellRangeAddress(0, 0, 0, 25));
 
                 // Fila 1: Nota operativa de turnos legales y lectura de metas
                 var r1 = sheet.CreateRow(1);
-                r1.CreateCell(0).SetCellValue($"Generado: {DateTime.Now:dd/MM/yyyy HH:mm}  |  Jornadas Legales: Diurno = 8h • Mixto = 7.5h • Nocturno = 7h  |  Columnas Amarillas = Mínimo Equilibrio (No Perder)  |  Columnas Verdes = META REAL A PRODUCIR");
-                sheet.AddMergedRegion(new NPOI.SS.Util.CellRangeAddress(1, 1, 0, 21));
+                r1.CreateCell(0).SetCellValue($"Generado: {DateTime.Now:dd/MM/yyyy HH:mm}  |  Amarillo = Equilibrio Interno (C$ 0)  |  Índigo/Celeste = MÍNIMO GARANTIZADO CLIENTE (80% Ganar-Ganar)  |  Verde = META REAL 100%");
+                sheet.AddMergedRegion(new NPOI.SS.Util.CellRangeAddress(1, 1, 0, 25));
 
                 // Fila 3: Encabezados de tabla
                 int headerRowIdx = 3;
                 var hr = sheet.CreateRow(headerRowIdx);
-                hr.HeightInPoints = 32;
+                hr.HeightInPoints = 34;
 
                 string[] headers = new[]
                 {
-                    "Cotización No.",                       // 0  A
-                    "Cliente / Escenario",                  // 1  B
-                    "Código SKU",                           // 2  C
-                    "Descripción Producto / Actividad",     // 3  D
-                    "Turno",                                // 4  E
-                    "Horas Turno",                          // 5  F
-                    "Personas",                             // 6  G
-                    "Tarifa Cotizada (C$/Ud)",              // 7  H
-                    "Costo Fijo Turno c/Merma (C$)",        // 8  I
-                    "MÍNIMO Equilibrio / Turno (Uds)",      // 9  J (Warn)
-                    "MÍNIMO Equilibrio / Hora (Uds/h)",     // 10 K (Warn)
-                    "META REAL a Producir / Turno (Uds)",   // 11 L (Goal)
-                    "META REAL a Producir / Hora (Uds/h)",  // 12 M (Goal)
-                    "Meta por Persona / Turno (Uds)",       // 13 N (Goal)
-                    "Turnos Asignados / Mes",               // 14 O
-                    "META REAL Mensual (Uds/Mes)",          // 15 P (Goal)
-                    "Costo Op. Unit. c/Merma (C$)",         // 16 Q
-                    "Costo Op. Mensual (C$)",               // 17 R
-                    "Facturación Mensual Est. (C$)",        // 18 S
-                    "Utilidad Bruta Mensual (C$)",          // 19 T
-                    "% Margen Real",                        // 20 U
-                    "Equipos / Mantenimiento Incluidos"     // 21 V
+                    "Cotización No.",                                // 0  A
+                    "Cliente / Escenario",                           // 1  B
+                    "Código SKU",                                    // 2  C
+                    "Descripción Producto / Actividad",              // 3  D
+                    "Turno",                                         // 4  E
+                    "Horas Turno",                                   // 5  F
+                    "Personas",                                      // 6  G
+                    "Tarifa Cotizada (C$/Ud)",                       // 7  H
+                    "Costo Fijo Turno c/Merma (C$)",                 // 8  I
+                    "MÍNIMO Equilibrio / Turno (Uds)",               // 9  J (Warn)
+                    "MÍNIMO Equilibrio / Hora (Uds/h)",              // 10 K (Warn)
+                    "MÍN. GARANTIZADO Cliente / Turno (80%)",        // 11 L (MinGar)
+                    "MÍN. GARANTIZADO Cliente / Mes (Uds/Mes)",      // 12 M (MinGar)
+                    "Facturación Mín. Garantizada / Mes (C$)",       // 13 N (MinGar)
+                    "META REAL a Producir / Turno (Uds)",            // 14 O (Goal)
+                    "META REAL a Producir / Hora (Uds/h)",           // 15 P (Goal)
+                    "Meta por Persona / Turno (Uds)",                // 16 Q (Goal)
+                    "Turnos Asignados / Mes",                        // 17 R
+                    "META REAL Mensual (Uds/Mes)",                   // 18 S (Goal)
+                    "Costo Op. Unit. c/Merma (C$)",                  // 19 T
+                    "Costo Op. Mensual (C$)",                        // 20 U
+                    "Utilidad en Mín. Garantizado / Mes (C$)",       // 21 V (MinGar)
+                    "Facturación Meta 100% Mensual (C$)",            // 22 W
+                    "Utilidad Bruta Meta 100% Mensual (C$)",         // 23 X
+                    "% Margen Meta 100%",                            // 24 Y
+                    "Equipos, Bodega, Seguro y Servicios Incluidos"  // 25 Z
                 };
 
                 for (int c = 0; c < headers.Length; c++)
@@ -2014,7 +2050,9 @@ namespace BsOperaciones.Pages.Comercial
                     hc.SetCellValue(headers[c]);
                     if (c == 9 || c == 10)
                         hc.CellStyle = headerWarnStyle;
-                    else if (c == 11 || c == 12 || c == 13 || c == 15)
+                    else if (c == 11 || c == 12 || c == 13 || c == 21)
+                        hc.CellStyle = headerMinGarStyle;
+                    else if (c == 14 || c == 15 || c == 16 || c == 18)
                         hc.CellStyle = headerGoalStyle;
                     else
                         hc.CellStyle = headerStyle;
@@ -2041,7 +2079,7 @@ namespace BsOperaciones.Pages.Comercial
                     decimal turnosMes = GetItemTurnosMes(item);
                     string maqResumen = entry.Maqs != null && entry.Maqs.Any()
                         ? string.Join(" | ", entry.Maqs.Select(m => $"{m.Nombre} (C$ {m.ProyeccionMensual:N2}/mes)"))
-                        : "Sin maquinaria propia";
+                        : "Sin maquinaria ni bodega propia";
 
                     row.CreateCell(0).SetCellValue(entry.NumeroCot);
                     row.CreateCell(1).SetCellValue(entry.Cliente);
@@ -2078,58 +2116,81 @@ namespace BsOperaciones.Pages.Comercial
                     cEqHora.SetCellFormula($"IF(F{excelRow}>0,J{excelRow}/F{excelRow},0)");
                     cEqHora.CellStyle = warnDecStyle;
 
-                    // L: META REAL a Producir / Turno (Uds)
-                    var cMetaTurno = row.CreateCell(11);
+                    // L: MÍNIMO GARANTIZADO Cliente / Turno (80% Meta o 115% Equilibrio)
+                    var cMinGarTurno = row.CreateCell(11);
+                    cMinGarTurno.SetCellFormula($"IF(O{excelRow}>0,MIN(O{excelRow},MAX(ROUNDUP(O{excelRow}*0.8,0),ROUNDUP(J{excelRow}*1.15,0))),0)");
+                    cMinGarTurno.CellStyle = minGarIntStyle;
+
+                    // M: MÍNIMO GARANTIZADO Cliente / Mes = ROUNDUP(L * R, 0)
+                    var cMinGarMes = row.CreateCell(12);
+                    cMinGarMes.SetCellFormula($"ROUNDUP(L{excelRow}*R{excelRow},0)");
+                    cMinGarMes.CellStyle = minGarIntStyle;
+
+                    // N: Facturación Mínima Garantizada / Mes = H * M
+                    var cFactMinMes = row.CreateCell(13);
+                    cFactMinMes.SetCellFormula($"H{excelRow}*M{excelRow}");
+                    cFactMinMes.CellStyle = minGarCurrStyle;
+
+                    // O: META REAL a Producir / Turno (Uds)
+                    var cMetaTurno = row.CreateCell(14);
                     cMetaTurno.SetCellValue(item.ProduccionDiaria);
                     cMetaTurno.CellStyle = goalIntStyle;
 
-                    // M: META REAL a Producir / Hora (Uds/h) = L / F
-                    var cMetaHora = row.CreateCell(12);
-                    cMetaHora.SetCellFormula($"IF(F{excelRow}>0,L{excelRow}/F{excelRow},0)");
+                    // P: META REAL a Producir / Hora (Uds/h) = O / F
+                    var cMetaHora = row.CreateCell(15);
+                    cMetaHora.SetCellFormula($"IF(F{excelRow}>0,O{excelRow}/F{excelRow},0)");
                     cMetaHora.CellStyle = goalDecStyle;
 
-                    // N: Meta por Persona / Turno = L / G
-                    var cMetaPers = row.CreateCell(13);
-                    cMetaPers.SetCellFormula($"IF(G{excelRow}>0,L{excelRow}/G{excelRow},0)");
+                    // Q: Meta por Persona / Turno = O / G
+                    var cMetaPers = row.CreateCell(16);
+                    cMetaPers.SetCellFormula($"IF(G{excelRow}>0,O{excelRow}/G{excelRow},0)");
                     cMetaPers.CellStyle = goalDecStyle;
 
-                    // O: Turnos Asignados / Mes
-                    var cTurnos = row.CreateCell(14);
+                    // R: Turnos Asignados / Mes
+                    var cTurnos = row.CreateCell(17);
                     cTurnos.SetCellValue((double)turnosMes);
                     cTurnos.CellStyle = dec1Style;
 
-                    // P: META REAL Mensual (Uds/Mes) = L * O
-                    var cMetaMes = row.CreateCell(15);
-                    cMetaMes.SetCellFormula($"L{excelRow}*O{excelRow}");
+                    // S: META REAL Mensual (Uds/Mes) = O * R
+                    var cMetaMes = row.CreateCell(18);
+                    cMetaMes.SetCellFormula($"O{excelRow}*R{excelRow}");
                     cMetaMes.CellStyle = goalIntStyle;
 
-                    // Q: Costo Operativo Unitario c/Merma
-                    var cCostoOpU = row.CreateCell(16);
+                    // T: Costo Operativo Unitario c/Merma
+                    var cCostoOpU = row.CreateCell(19);
                     cCostoOpU.SetCellValue((double)Math.Round(costoOpUnit, 4));
                     cCostoOpU.CellStyle = curr4Style;
 
-                    // R: Costo Operativo Mensual = I * O + matConMerma * P
-                    var cCostoMes = row.CreateCell(17);
-                    cCostoMes.SetCellFormula($"Q{excelRow}*P{excelRow}");
+                    // U: Costo Operativo Mensual (100% Meta) = T * S
+                    var cCostoMes = row.CreateCell(20);
+                    cCostoMes.SetCellFormula($"T{excelRow}*S{excelRow}");
                     cCostoMes.CellStyle = curr2Style;
 
-                    // S: Facturación Mensual Estimada = H * P
-                    var cFactMes = row.CreateCell(18);
-                    cFactMes.SetCellFormula($"H{excelRow}*P{excelRow}");
+                    // V: Utilidad Neta en Mínimo Garantizado / Mes = N - (I * R + matConMerma * M)
+                    string matVarMin = matConMerma > 0m
+                        ? $"+({matConMerma.ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture)}*M{excelRow})"
+                        : "";
+                    var cUtilMinMes = row.CreateCell(21);
+                    cUtilMinMes.SetCellFormula($"N{excelRow}-(I{excelRow}*R{excelRow}{matVarMin})");
+                    cUtilMinMes.CellStyle = minGarCurrStyle;
+
+                    // W: Facturación Meta 100% Mensual = H * S
+                    var cFactMes = row.CreateCell(22);
+                    cFactMes.SetCellFormula($"H{excelRow}*S{excelRow}");
                     cFactMes.CellStyle = curr2BoldStyle;
 
-                    // T: Utilidad Bruta Mensual = S - R
-                    var cUtilMes = row.CreateCell(19);
-                    cUtilMes.SetCellFormula($"S{excelRow}-R{excelRow}");
+                    // X: Utilidad Bruta Meta 100% Mensual = W - U
+                    var cUtilMes = row.CreateCell(23);
+                    cUtilMes.SetCellFormula($"W{excelRow}-U{excelRow}");
                     cUtilMes.CellStyle = curr2BoldStyle;
 
-                    // U: % Margen Real = T / S
-                    var cMargen = row.CreateCell(20);
-                    cMargen.SetCellFormula($"IF(S{excelRow}>0,T{excelRow}/S{excelRow},0)");
+                    // Y: % Margen Real Meta 100% = X / W
+                    var cMargen = row.CreateCell(24);
+                    cMargen.SetCellFormula($"IF(W{excelRow}>0,X{excelRow}/W{excelRow},0)");
                     cMargen.CellStyle = pctStyle;
 
-                    // V: Equipos / Mantenimiento
-                    row.CreateCell(21).SetCellValue(maqResumen);
+                    // Z: Equipos / Bodega / Seguro
+                    row.CreateCell(25).SetCellValue(maqResumen);
 
                     rowIdx++;
                 }
@@ -2142,41 +2203,53 @@ namespace BsOperaciones.Pages.Comercial
                     var tr = sheet.CreateRow(rowIdx);
                     tr.HeightInPoints = 22;
 
-                    for (int c = 0; c <= 21; c++)
+                    for (int c = 0; c <= 25; c++)
                     {
                         var tc = tr.CreateCell(c);
                         tc.CellStyle = totalLabelStyle;
                     }
-                    tr.GetCell(3).SetCellValue("TOTAL CONSOLIDADO DEL PLAN DE PRODUCCIÓN:");
+                    tr.GetCell(3).SetCellValue("TOTAL CONSOLIDADO DEL PLAN Y MÍNIMO GARANTIZADO:");
 
-                    var tTurnos = tr.GetCell(14);
-                    tTurnos.SetCellFormula($"SUM(O{startExcel}:O{endExcel})");
+                    var tMinMes = tr.GetCell(12);
+                    tMinMes.SetCellFormula($"SUM(M{startExcel}:M{endExcel})");
+                    tMinMes.CellStyle = totalIntStyle;
+
+                    var tFactMin = tr.GetCell(13);
+                    tFactMin.SetCellFormula($"SUM(N{startExcel}:N{endExcel})");
+                    tFactMin.CellStyle = totalCurrStyle;
+
+                    var tTurnos = tr.GetCell(17);
+                    tTurnos.SetCellFormula($"SUM(R{startExcel}:R{endExcel})");
                     tTurnos.CellStyle = totalDecStyle;
 
-                    var tUdsMes = tr.GetCell(15);
-                    tUdsMes.SetCellFormula($"SUM(P{startExcel}:P{endExcel})");
+                    var tUdsMes = tr.GetCell(18);
+                    tUdsMes.SetCellFormula($"SUM(S{startExcel}:S{endExcel})");
                     tUdsMes.CellStyle = totalIntStyle;
 
-                    var tCostoMes = tr.GetCell(17);
-                    tCostoMes.SetCellFormula($"SUM(R{startExcel}:R{endExcel})");
+                    var tCostoMes = tr.GetCell(20);
+                    tCostoMes.SetCellFormula($"SUM(U{startExcel}:U{endExcel})");
                     tCostoMes.CellStyle = totalCurrStyle;
 
-                    var tFactMes = tr.GetCell(18);
-                    tFactMes.SetCellFormula($"SUM(S{startExcel}:S{endExcel})");
+                    var tUtilMin = tr.GetCell(21);
+                    tUtilMin.SetCellFormula($"SUM(V{startExcel}:V{endExcel})");
+                    tUtilMin.CellStyle = totalCurrStyle;
+
+                    var tFactMes = tr.GetCell(22);
+                    tFactMes.SetCellFormula($"SUM(W{startExcel}:W{endExcel})");
                     tFactMes.CellStyle = totalCurrStyle;
 
-                    var tUtilMes = tr.GetCell(19);
-                    tUtilMes.SetCellFormula($"SUM(T{startExcel}:T{endExcel})");
+                    var tUtilMes = tr.GetCell(23);
+                    tUtilMes.SetCellFormula($"SUM(X{startExcel}:X{endExcel})");
                     tUtilMes.CellStyle = totalCurrStyle;
 
-                    var tMargen = tr.GetCell(20);
+                    var tMargen = tr.GetCell(24);
                     int totExcel = rowIdx + 1;
-                    tMargen.SetCellFormula($"IF(S{totExcel}>0,T{totExcel}/S{totExcel},0)");
+                    tMargen.SetCellFormula($"IF(W{totExcel}>0,X{totExcel}/W{totExcel},0)");
                     tMargen.CellStyle = pctStyle;
                 }
 
                 // Anchos de columnas explícitos (evita System.Drawing en Blazor WASM)
-                int[] widths = new[] { 24, 42, 15, 50, 12, 12, 11, 18, 22, 22, 22, 24, 24, 20, 16, 22, 20, 20, 22, 22, 14, 58 };
+                int[] widths = new[] { 24, 42, 15, 50, 12, 12, 11, 18, 22, 22, 22, 24, 24, 24, 24, 24, 20, 16, 22, 20, 20, 24, 22, 22, 14, 65 };
                 for (int c = 0; c < widths.Length; c++)
                 {
                     sheet.SetColumnWidth(c, widths[c] * 256);

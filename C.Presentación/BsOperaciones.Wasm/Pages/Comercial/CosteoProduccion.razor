@@ -881,6 +881,7 @@
                                             <HeaderContent>
                                                 <MudTh>Producto / SKU</MudTh>
                                                 <MudTh Style="text-align: right;">Equilibrio Mín.</MudTh>
+                                                <MudTh Style="text-align: right;">Mín. Garantizado (80%)</MudTh>
                                                 <MudTh Style="text-align: right;">Meta Real / Turno</MudTh>
                                                 <MudTh Style="text-align: right;">Meta / Hora</MudTh>
                                                 <MudTh Style="text-align: right;">Turnos / Mes</MudTh>
@@ -894,10 +895,12 @@
                                                     decimal tMesDet = GetItemTurnosMes(detailContext);
                                                     decimal hrsDet = GetItemHorasTurno(detailContext);
                                                     decimal eqDet = GetItemBreakevenUnits(detailContext);
+                                                    decimal minGarDet = GetItemMinGarantizadoUnits(detailContext);
                                                     decimal udsHoraDet = hrsDet > 0m ? Math.Round(detailContext.ProduccionDiaria / hrsDet, 1) : detailContext.ProduccionDiaria;
                                                 }
                                                 <MudTd DataLabel="SKU" Style="font-weight: 600;">@detailContext.SkuNombre</MudTd>
                                                 <MudTd DataLabel="Equilibrio Mín." Style="text-align: right; color: #e65100; font-weight: 700;">@eqDet.ToString("N0") uds</MudTd>
+                                                <MudTd DataLabel="Mín. Garantizado" Style="text-align: right; color: #1a237e; font-weight: 800; background-color: rgba(232,234,246,0.55);">@minGarDet.ToString("N0") uds</MudTd>
                                                 <MudTd DataLabel="Meta Real/Turno" Style="text-align: right; color: #1b5e20; font-weight: 800;">@detailContext.ProduccionDiaria.ToString("N0") uds</MudTd>
                                                 <MudTd DataLabel="Meta/Hora" Style="text-align: right; font-weight: 600;">@udsHoraDet.ToString("N1") uds/h</MudTd>
                                                 <MudTd DataLabel="Turnos/Mes" Style="text-align: right;">@tMesDet.ToString("N1")</MudTd>
