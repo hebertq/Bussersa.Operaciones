@@ -72,6 +72,9 @@ namespace BsOperaciones.Pages.Comercial
         // Maquinaria efectiva del SKU activo en el panel derecho (toma costo prorrateado directo del catálogo)
         private HashSet<int> selectedMachinery = new HashSet<int>();
 
+        // Infraestructura de Bodega, Renta, Servicios y Logística del SKU activo
+        private HashSet<int> selectedBodega = new HashSet<int>();
+
         // Materiales opcionales del SKU activo en el panel derecho
         private HashSet<int> selectedMateriales = new HashSet<int>();
         private Dictionary<int, decimal> customMaterialesCosts = new Dictionary<int, decimal>();
@@ -79,12 +82,25 @@ namespace BsOperaciones.Pages.Comercial
 
         private int? selectedMaterialToAdd;
         private int? selectedMachineryToAdd;
+        private int? selectedBodegaToAdd;
 
         // Modelos para gestión de catálogos
         private CatalogoMaterial editingMaterial = new CatalogoMaterial();
         private CatalogoMaquinaria editingMachinery = new CatalogoMaquinaria();
+        private CatalogoMaquinaria editingBodega = new CatalogoMaquinaria { TipoConcepto = "Bodega", Cantidad = 1, MesesProyeccion = 1, Personas = 2 };
+        private decimal? bodegaCostoUsd;
+        private decimal bodegaTipoCambio = 37.00m;
         private CatalogoEpp editingEpp = new CatalogoEpp();
         private CatalogoViatico editingViatico = new CatalogoViatico();
+
+        private static bool IsBodegaConcept(string? tipo)
+            => string.Equals(tipo, "Bodega", StringComparison.OrdinalIgnoreCase);
+
+        private List<CatalogoMaquinaria> ProductionMachineryCatalog
+            => machineryList.Where(x => !IsBodegaConcept(x.TipoConcepto)).ToList();
+
+        private List<CatalogoMaquinaria> WarehouseLogisticsCatalog
+            => machineryList.Where(x => IsBodegaConcept(x.TipoConcepto)).ToList();
 
         // Turno activo y horas del turno (Diurno: 8h, Mixto: 7.5h, Nocturno: 7h)
         private string CurrentTurnoNombre => selectedPersonnelQuote?.PersonalDetalle?.Turno
@@ -157,7 +173,7 @@ namespace BsOperaciones.Pages.Comercial
         private decimal GetItemBreakevenUnits(CotizacionProduccionDetalle item)
         {
             decimal mermaFactor = 1m + (item.MermaPorcentaje / 100m);
-            decimal costoFijoTurnoConMerma = (item.ManoObraUnitaria + item.AmortizacionUnitaria) * item.ProduccionDiaria * mermaFactor;
+            decimal costoFijoTurnoConMerma = (item.ManoObraUnitaria + item.AmortizacionUnitaria + item.BodegaUnitaria) * item.ProduccionDiaria * mermaFactor;
             decimal matConMerma = item.MaterialesTotales * mermaFactor;
             decimal margenContrib = item.TarifaAcordada - matConMerma;
             if (margenContrib <= 0m || costoFijoTurnoConMerma <= 0m) return 0m;
@@ -197,7 +213,7 @@ namespace BsOperaciones.Pages.Comercial
             return maq?.ProyeccionMensual ?? 0m;
         }
 
-        private decimal CalculatedAmortizacionMensual => machineryList
+        private decimal CalculatedAmortizacionMensual => ProductionMachineryCatalog
             .Where(x => selectedMachinery.Contains(x.Id))
             .Sum(x => x.ProyeccionMensual);
 
@@ -207,8 +223,18 @@ namespace BsOperaciones.Pages.Comercial
             ? (CalculatedCostoTurnoMaquinaria / (decimal)produccionDiaria)
             : 0m;
 
+        private decimal CalculatedBodegaMensual => WarehouseLogisticsCatalog
+            .Where(x => selectedBodega.Contains(x.Id))
+            .Sum(x => x.ProyeccionMensual);
+
+        private decimal CalculatedCostoTurnoBodega => CalculatedBodegaMensual / EffectiveDiasMes;
+
+        private decimal CalculatedBodegaUnitaria => (produccionDiaria > 0)
+            ? (CalculatedCostoTurnoBodega / (decimal)produccionDiaria)
+            : 0m;
+
         // Costo Unitario y Costo Acordado Calculado del SKU activo
-        private decimal CalculatedCostoUnitarioBase => CalculatedManoObraUnitaria + CalculatedMateriales + CalculatedAmortizacionUnitaria;
+        private decimal CalculatedCostoUnitarioBase => CalculatedManoObraUnitaria + CalculatedMateriales + CalculatedAmortizacionUnitaria + CalculatedBodegaUnitaria;
 
         private decimal CalculatedMermaCosto => CalculatedCostoUnitarioBase * (mermaPorcentaje / 100m);
 
@@ -236,7 +262,7 @@ namespace BsOperaciones.Pages.Comercial
             : 0m;
 
         // Punto de equilibrio del turno
-        private decimal CalculatedCostoFijoTurnoConMerma => (CalculatedCostoTurnoCuadrilla + CalculatedCostoTurnoMaquinaria) * (1m + (mermaPorcentaje / 100m));
+        private decimal CalculatedCostoFijoTurnoConMerma => (CalculatedCostoTurnoCuadrilla + CalculatedCostoTurnoMaquinaria + CalculatedCostoTurnoBodega) * (1m + (mermaPorcentaje / 100m));
         private decimal CalculatedMaterialUnitarioConMerma => CalculatedMateriales * (1m + (mermaPorcentaje / 100m));
         private decimal CalculatedMargenContribucionUnitario => tarifaAcordada - CalculatedMaterialUnitarioConMerma;
 
@@ -249,12 +275,18 @@ namespace BsOperaciones.Pages.Comercial
             => x.TurnosAsignadosMes > 0m ? x.TurnosAsignadosMes : (x.DiasOperativosMes > 0m ? x.DiasOperativosMes : 26m);
 
         private decimal GetItemCostoOperativoUnit(CotizacionProduccionDetalle x)
-            => (x.ManoObraUnitaria + x.MaterialesTotales + x.AmortizacionUnitaria) * (1m + (x.MermaPorcentaje / 100m));
+            => (x.ManoObraUnitaria + x.MaterialesTotales + x.AmortizacionUnitaria + x.BodegaUnitaria) * (1m + (x.MermaPorcentaje / 100m));
 
         private int GetSkuMachineryCount(string? sku)
         {
             if (string.IsNullOrWhiteSpace(sku)) return 0;
-            return tempMaquinariaDetalles.Count(x => string.Equals(x.SkuNombre, sku, StringComparison.OrdinalIgnoreCase));
+            return tempMaquinariaDetalles.Count(x => string.Equals(x.SkuNombre, sku, StringComparison.OrdinalIgnoreCase) && !IsBodegaConcept(x.TipoConcepto));
+        }
+
+        private int GetSkuBodegaCount(string? sku)
+        {
+            if (string.IsNullOrWhiteSpace(sku)) return 0;
+            return tempMaquinariaDetalles.Count(x => string.Equals(x.SkuNombre, sku, StringComparison.OrdinalIgnoreCase) && IsBodegaConcept(x.TipoConcepto));
         }
 
         private string GetSkuMachinerySummary(string? sku)
@@ -382,11 +414,12 @@ namespace BsOperaciones.Pages.Comercial
                     item.ManoObraUnitaria = manoObraUnitaria;
                 }
 
-                // Actualizar maquinaria efectiva de este SKU con el costo prorrateado vigente del catálogo
+                // Actualizar maquinaria efectiva y bodega/logística de este SKU con el costo prorrateado vigente del catálogo
                 var skuMaqs = tempMaquinariaDetalles
                     .Where(x => string.Equals(x.SkuNombre, item.SkuNombre, StringComparison.OrdinalIgnoreCase))
                     .ToList();
                 decimal amortMensualSku = 0m;
+                decimal bodegaMensualSku = 0m;
                 foreach (var m in skuMaqs)
                 {
                     if (m.MaquinariaId.HasValue)
@@ -404,11 +437,17 @@ namespace BsOperaciones.Pages.Comercial
                             m.ProyeccionMensual = catM.ProyeccionMensual;
                         }
                     }
-                    amortMensualSku += m.ProyeccionMensual;
+                    if (IsBodegaConcept(m.TipoConcepto))
+                        bodegaMensualSku += m.ProyeccionMensual;
+                    else
+                        amortMensualSku += m.ProyeccionMensual;
                 }
 
                 item.AmortizacionUnitaria = item.ProduccionDiaria > 0
                     ? Math.Round((amortMensualSku / diasBase) / item.ProduccionDiaria, 4)
+                    : 0m;
+                item.BodegaUnitaria = item.ProduccionDiaria > 0
+                    ? Math.Round((bodegaMensualSku / diasBase) / item.ProduccionDiaria, 4)
                     : 0m;
 
                 var skuMats = tempMaterialDetalles
@@ -419,7 +458,7 @@ namespace BsOperaciones.Pages.Comercial
                     item.MaterialesTotales = skuMats.Sum(m => m.Cantidad * m.CostoUnitario);
                 }
 
-                decimal costoBase = item.ManoObraUnitaria + item.MaterialesTotales + item.AmortizacionUnitaria;
+                decimal costoBase = item.ManoObraUnitaria + item.MaterialesTotales + item.AmortizacionUnitaria + item.BodegaUnitaria;
                 decimal costoOp = costoBase * (1m + (item.MermaPorcentaje / 100m));
                 decimal calcPrice = (item.UtilidadPorcentaje > 0m && item.UtilidadPorcentaje < 100m)
                     ? Math.Round(costoOp / (1m - (item.UtilidadPorcentaje / 100m)), 4)
@@ -624,7 +663,7 @@ namespace BsOperaciones.Pages.Comercial
 
         private void SelectAllMachineryForSku()
         {
-            foreach (var maq in machineryList)
+            foreach (var maq in ProductionMachineryCatalog)
             {
                 selectedMachinery.Add(maq.Id);
             }
@@ -634,7 +673,7 @@ namespace BsOperaciones.Pages.Comercial
         private void SelectOnlyMaintenanceForSku()
         {
             selectedMachinery.Clear();
-            foreach (var maq in machineryList.Where(x => string.Equals(x.TipoConcepto, "Mantenimiento", StringComparison.OrdinalIgnoreCase)))
+            foreach (var maq in ProductionMachineryCatalog.Where(x => string.Equals(x.TipoConcepto, "Mantenimiento", StringComparison.OrdinalIgnoreCase)))
             {
                 selectedMachinery.Add(maq.Id);
             }
@@ -651,6 +690,74 @@ namespace BsOperaciones.Pages.Comercial
         {
             selectedMachinery.Clear();
             SyncTarifaIfAuto();
+        }
+
+        // Infraestructura de Bodega y Logística del SKU activo
+        private void AddBodegaRow(int? id)
+        {
+            if (id.HasValue)
+            {
+                selectedBodega.Add(id.Value);
+                SyncTarifaIfAuto();
+            }
+            selectedBodegaToAdd = null;
+        }
+
+        private void SelectAllBodegaForSku()
+        {
+            foreach (var bod in WarehouseLogisticsCatalog)
+            {
+                selectedBodega.Add(bod.Id);
+            }
+            SyncTarifaIfAuto();
+        }
+
+        private void RemoveBodegaRow(int id)
+        {
+            selectedBodega.Remove(id);
+            SyncTarifaIfAuto();
+        }
+
+        private void ClearSelectedBodega()
+        {
+            selectedBodega.Clear();
+            SyncTarifaIfAuto();
+        }
+
+        private void ApplyCurrentBodegaToAllPortfolioSkus()
+        {
+            if (!currentItems.Any())
+            {
+                Snackbar.Add("Agregue o cargue primero los SKUs en el portafolio.", Severity.Info);
+                return;
+            }
+
+            foreach (var item in currentItems)
+            {
+                tempMaquinariaDetalles.RemoveAll(x => string.Equals(x.SkuNombre, item.SkuNombre, StringComparison.OrdinalIgnoreCase) && IsBodegaConcept(x.TipoConcepto));
+                foreach (var bodId in selectedBodega)
+                {
+                    var bodInfo = WarehouseLogisticsCatalog.FirstOrDefault(x => x.Id == bodId);
+                    if (bodInfo != null)
+                    {
+                        tempMaquinariaDetalles.Add(new CotizacionMaquinariaDetalle
+                        {
+                            MaquinariaId = bodId,
+                            Nombre = bodInfo.Nombre,
+                            Precio = bodInfo.Precio,
+                            Cantidad = bodInfo.Cantidad,
+                            MesesProyeccion = bodInfo.MesesProyeccion,
+                            Personas = bodInfo.Personas,
+                            PorcentajeRepuestos = bodInfo.PorcentajeRepuestos,
+                            TipoConcepto = "Bodega",
+                            ProyeccionMensual = bodInfo.ProyeccionMensual,
+                            SkuNombre = item.SkuNombre
+                        });
+                    }
+                }
+            }
+
+            RecalculatePortfolioItems(true);
         }
 
         // Guardar o agregar SKU desde el panel derecho
@@ -694,6 +801,7 @@ namespace BsOperaciones.Pages.Comercial
                 editingSkuItem.MermaPorcentaje = mermaPorcentaje;
                 editingSkuItem.UtilidadPorcentaje = utilidadPorcentaje;
                 editingSkuItem.AmortizacionUnitaria = CalculatedAmortizacionUnitaria;
+                editingSkuItem.BodegaUnitaria = CalculatedBodegaUnitaria;
                 editingSkuItem.PersonalCotizacionId = selectedPersonnelQuoteId;
                 editingSkuItem.TarifaSugerida = CalculatedTarifaUnitaria;
                 editingSkuItem.TarifaAcordada = tarifaAcordada;
@@ -738,6 +846,7 @@ namespace BsOperaciones.Pages.Comercial
                 MermaPorcentaje = mermaPorcentaje,
                 UtilidadPorcentaje = utilidadPorcentaje,
                 AmortizacionUnitaria = CalculatedAmortizacionUnitaria,
+                BodegaUnitaria = CalculatedBodegaUnitaria,
                 PersonalCotizacionId = selectedPersonnelQuoteId,
                 TarifaSugerida = CalculatedTarifaUnitaria,
                 TarifaAcordada = tarifaAcordada
@@ -789,7 +898,7 @@ namespace BsOperaciones.Pages.Comercial
 
             foreach (var maqId in selectedMachinery)
             {
-                var maqInfo = machineryList.FirstOrDefault(x => x.Id == maqId);
+                var maqInfo = ProductionMachineryCatalog.FirstOrDefault(x => x.Id == maqId);
                 if (maqInfo != null)
                 {
                     tempMaquinariaDetalles.Add(new CotizacionMaquinariaDetalle
@@ -803,6 +912,27 @@ namespace BsOperaciones.Pages.Comercial
                         PorcentajeRepuestos = maqInfo.PorcentajeRepuestos,
                         TipoConcepto = maqInfo.TipoConcepto,
                         ProyeccionMensual = maqInfo.ProyeccionMensual,
+                        SkuNombre = cleanSku
+                    });
+                }
+            }
+
+            foreach (var bodId in selectedBodega)
+            {
+                var bodInfo = WarehouseLogisticsCatalog.FirstOrDefault(x => x.Id == bodId);
+                if (bodInfo != null)
+                {
+                    tempMaquinariaDetalles.Add(new CotizacionMaquinariaDetalle
+                    {
+                        MaquinariaId = bodId,
+                        Nombre = bodInfo.Nombre,
+                        Precio = bodInfo.Precio,
+                        Cantidad = bodInfo.Cantidad,
+                        MesesProyeccion = bodInfo.MesesProyeccion,
+                        Personas = bodInfo.Personas,
+                        PorcentajeRepuestos = bodInfo.PorcentajeRepuestos,
+                        TipoConcepto = "Bodega",
+                        ProyeccionMensual = bodInfo.ProyeccionMensual,
                         SkuNombre = cleanSku
                     });
                 }
@@ -860,24 +990,27 @@ namespace BsOperaciones.Pages.Comercial
                 }
             }
 
-            // Cargar la lista de maquinaria efectiva específica de este SKU (usando el costo prorrateado del catálogo)
+            // Cargar la lista de maquinaria efectiva y bodega/logística específica de este SKU
             selectedMachinery.Clear();
+            selectedBodega.Clear();
             var maqs = tempMaquinariaDetalles
                 .Where(x => string.Equals(x.SkuNombre, item.SkuNombre, StringComparison.OrdinalIgnoreCase))
                 .ToList();
             foreach (var maq in maqs)
             {
-                if (maq.MaquinariaId.HasValue && machineryList.Any(c => c.Id == maq.MaquinariaId.Value))
+                CatalogoMaquinaria? matched = null;
+                if (maq.MaquinariaId.HasValue)
                 {
-                    selectedMachinery.Add(maq.MaquinariaId.Value);
+                    matched = machineryList.FirstOrDefault(c => c.Id == maq.MaquinariaId.Value);
                 }
-                else
+                matched ??= machineryList.FirstOrDefault(c => string.Equals(c.Nombre, maq.Nombre, StringComparison.OrdinalIgnoreCase));
+
+                if (matched != null)
                 {
-                    var matchByName = machineryList.FirstOrDefault(c => string.Equals(c.Nombre, maq.Nombre, StringComparison.OrdinalIgnoreCase));
-                    if (matchByName != null)
-                    {
-                        selectedMachinery.Add(matchByName.Id);
-                    }
+                    if (IsBodegaConcept(matched.TipoConcepto))
+                        selectedBodega.Add(matched.Id);
+                    else
+                        selectedMachinery.Add(matched.Id);
                 }
             }
 
@@ -977,13 +1110,21 @@ namespace BsOperaciones.Pages.Comercial
                     manoObraUnitaria = refItem.ManoObraUnitaria;
                 }
 
-                // Pre-seleccionar en el panel derecho la maquinaria del primer SKU como base rápida
+                // Pre-seleccionar en el panel derecho la maquinaria y bodega del primer SKU como base rápida
                 selectedMachinery.Clear();
+                selectedBodega.Clear();
                 foreach (var maq in tempMaquinariaDetalles.Where(x => string.Equals(x.SkuNombre, refItem.SkuNombre, StringComparison.OrdinalIgnoreCase)))
                 {
-                    if (maq.MaquinariaId.HasValue && machineryList.Any(c => c.Id == maq.MaquinariaId.Value))
+                    if (maq.MaquinariaId.HasValue)
                     {
-                        selectedMachinery.Add(maq.MaquinariaId.Value);
+                        var cat = machineryList.FirstOrDefault(c => c.Id == maq.MaquinariaId.Value);
+                        if (cat != null)
+                        {
+                            if (IsBodegaConcept(cat.TipoConcepto))
+                                selectedBodega.Add(cat.Id);
+                            else
+                                selectedMachinery.Add(cat.Id);
+                        }
                     }
                 }
             }
@@ -1025,6 +1166,7 @@ namespace BsOperaciones.Pages.Comercial
             tempMaquinariaDetalles.Clear();
             ClearSelectedMateriales();
             ClearSelectedMachinery();
+            ClearSelectedBodega();
             isTarifaManualOverride = false;
             SyncTarifaIfAuto();
         }
@@ -1196,12 +1338,77 @@ namespace BsOperaciones.Pages.Comercial
             var res = await Mediator.Send(new DeleteCatalogoMaquinariaCommand(id));
             if (!res.Respuesta.ExisteError)
             {
-                Snackbar.Add("Maquinaria eliminada.", Severity.Info);
+                Snackbar.Add("Elemento eliminado del catálogo.", Severity.Info);
                 await LoadCatalogs();
             }
             else
             {
                 Snackbar.Add("Error al eliminar: " + res.Respuesta.MensajeError, Severity.Error);
+            }
+        }
+
+        // BODEGA Y LOGÍSTICA (Catálogo tipo 'Bodega')
+        private void OnBodegaUsdChanged(decimal? val)
+        {
+            bodegaCostoUsd = val;
+            if (val.HasValue && val.Value > 0m && bodegaTipoCambio > 0m)
+            {
+                editingBodega.Precio = Math.Round(val.Value * bodegaTipoCambio, 2);
+            }
+        }
+
+        private void OnBodegaTipoCambioChanged(decimal val)
+        {
+            bodegaTipoCambio = val > 0m ? val : 37.00m;
+            if (bodegaCostoUsd.HasValue && bodegaCostoUsd.Value > 0m)
+            {
+                editingBodega.Precio = Math.Round(bodegaCostoUsd.Value * bodegaTipoCambio, 2);
+            }
+        }
+
+        private void EditBodegaCatalog(CatalogoMaquinaria item)
+        {
+            editingBodega = new CatalogoMaquinaria
+            {
+                Id = item.Id,
+                Nombre = item.Nombre,
+                Precio = item.Precio,
+                Cantidad = item.Cantidad > 0 ? item.Cantidad : 1,
+                MesesProyeccion = item.MesesProyeccion > 0 ? item.MesesProyeccion : 1,
+                Personas = item.Personas > 0 ? item.Personas : 1,
+                PorcentajeRepuestos = item.PorcentajeRepuestos,
+                TipoConcepto = "Bodega"
+            };
+            bodegaCostoUsd = bodegaTipoCambio > 0m ? Math.Round(item.Precio / bodegaTipoCambio, 2) : null;
+        }
+
+        private void CancelEditBodegaCatalog()
+        {
+            editingBodega = new CatalogoMaquinaria { TipoConcepto = "Bodega", Cantidad = 1, MesesProyeccion = 1, Personas = 2 };
+            bodegaCostoUsd = null;
+        }
+
+        private async Task SaveBodegaCatalog()
+        {
+            if (string.IsNullOrWhiteSpace(editingBodega.Nombre))
+            {
+                Snackbar.Add("El nombre del rubro de bodega/logística es obligatorio.", Severity.Warning);
+                return;
+            }
+
+            editingBodega.TipoConcepto = "Bodega";
+            var res = await Mediator.Send(new SaveCatalogoMaquinariaCommand(editingBodega));
+            if (!res.Respuesta.ExisteError)
+            {
+                Snackbar.Add("Rubro de bodega / logística guardado y cotizaciones actualizadas.", Severity.Success);
+                CancelEditBodegaCatalog();
+                await LoadCatalogs();
+                await LoadQuotes();
+                RecalculatePortfolioItems();
+            }
+            else
+            {
+                Snackbar.Add("Error al guardar: " + res.Respuesta.MensajeError, Severity.Error);
             }
         }
 
@@ -1829,7 +2036,7 @@ namespace BsOperaciones.Pages.Comercial
                     int personas = Math.Max(1, item.CantidadTrabajadores);
                     decimal mermaFactor = 1m + (item.MermaPorcentaje / 100m);
                     decimal costoOpUnit = GetItemCostoOperativoUnit(item);
-                    decimal costoFijoTurnoConMerma = (item.ManoObraUnitaria + item.AmortizacionUnitaria) * item.ProduccionDiaria * mermaFactor;
+                    decimal costoFijoTurnoConMerma = (item.ManoObraUnitaria + item.AmortizacionUnitaria + item.BodegaUnitaria) * item.ProduccionDiaria * mermaFactor;
                     decimal matConMerma = item.MaterialesTotales * mermaFactor;
                     decimal turnosMes = GetItemTurnosMes(item);
                     string maqResumen = entry.Maqs != null && entry.Maqs.Any()

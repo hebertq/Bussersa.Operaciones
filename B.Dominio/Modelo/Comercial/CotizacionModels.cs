@@ -84,6 +84,7 @@ namespace Modelo.Comercial
         public decimal DiasOperativosMes { get; set; } = 26.00m;
         public decimal TurnosAsignadosMes { get; set; } = 26.00m;
         public decimal AmortizacionUnitaria { get; set; }
+        public decimal BodegaUnitaria { get; set; }
         public Guid? PersonalCotizacionId { get; set; }
         public int CantidadTrabajadores { get; set; } = 1;
         public decimal TarifaSugerida { get; set; }

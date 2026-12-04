@@ -345,13 +345,13 @@
                                         <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">@selectedMachinery.Count equipo@(selectedMachinery.Count == 1 ? "" : "s")</MudChip>
                                     </div>
                                     <div class="d-flex align-center gap-1 flex-wrap">
-                                        @if (selectedMachinery.Count < machineryList.Count && machineryList.Any())
+                                        @if (selectedMachinery.Count < ProductionMachineryCatalog.Count && ProductionMachineryCatalog.Any())
                                         {
                                             <MudButton Variant="Variant.Text" Color="Color.Success" Size="Size.Small" OnClick="SelectAllMachineryForSku">
                                                 + Todos
                                             </MudButton>
                                         }
-                                        @if (machineryList.Any(x => string.Equals(x.TipoConcepto, "Mantenimiento", StringComparison.OrdinalIgnoreCase)))
+                                        @if (ProductionMachineryCatalog.Any(x => string.Equals(x.TipoConcepto, "Mantenimiento", StringComparison.OrdinalIgnoreCase)))
                                         {
                                             <MudButton Variant="Variant.Text" Color="Color.Warning" Size="Size.Small" OnClick="SelectOnlyMaintenanceForSku" Title="Asignar únicamente mantenimiento y reserva de repuestos (escenario sin maquinaria propia)">
                                                 🔧 Solo Mantto. Horno
@@ -367,7 +367,7 @@
                                 </div>
 
                                 <MudSelect T="int?" Value="selectedMachineryToAdd" ValueChanged="AddMachineryRow" Label="Seleccionar y Agregar Maquinaria / Mantenimiento del Catálogo" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2" Placeholder="Elija maquinaria o mantenimiento del catálogo global">
-                                    @foreach (var maq in machineryList.Where(x => !selectedMachinery.Contains(x.Id)))
+                                    @foreach (var maq in ProductionMachineryCatalog.Where(x => !selectedMachinery.Contains(x.Id)))
                                     {
                                         <MudSelectItem T="int?" Value="@((int?)maq.Id)">@(string.Equals(maq.TipoConcepto, "Mantenimiento", StringComparison.OrdinalIgnoreCase) ? "🔧 " : "⚙️ ")@maq.Nombre — C$ @maq.ProyeccionMensual.ToString("N2")</MudSelectItem>
                                     }
@@ -386,7 +386,7 @@
                                         <tbody>
                                             @foreach (var id in selectedMachinery)
                                             {
-                                                var maq = machineryList.FirstOrDefault(x => x.Id == id);
+                                                var maq = ProductionMachineryCatalog.FirstOrDefault(x => x.Id == id);
                                                 if (maq != null)
                                                 {
                                                     <tr>
@@ -410,6 +410,84 @@
                                 {
                                     <div class="px-3 py-2 text-caption text-muted" style="background: #f8faf9; border: 1px dashed #cfd8dc; border-radius: 8px;">
                                         Sin maquinaria asignada a este SKU (Costo equipos: C$ 0.00/unidad).
+                                    </div>
+                                }
+                            </div>
+
+                            <!-- Infraestructura de Bodega, Renta, Servicios y Equipos Logísticos -->
+                            <div class="sku-machinery-section mb-3" style="border-color: #c5cae9; background: #fafbff;">
+                                <div class="d-flex justify-space-between align-center flex-wrap gap-2 mb-2">
+                                    <div class="d-flex align-center gap-2">
+                                        <MudIcon Icon="@Icons.Material.Filled.Warehouse" Size="Size.Small" Color="Color.Primary" />
+                                        <MudText Typo="Typo.subtitle2" Class="font-bold" Style="color: #1a237e;">Bodega, Renta, Servicios y Logística</MudText>
+                                        <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined">@selectedBodega.Count rubro@(selectedBodega.Count == 1 ? "" : "s")</MudChip>
+                                    </div>
+                                    <div class="d-flex align-center gap-1 flex-wrap">
+                                        @if (selectedBodega.Count < WarehouseLogisticsCatalog.Count && WarehouseLogisticsCatalog.Any())
+                                        {
+                                            <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" OnClick="SelectAllBodegaForSku">
+                                                🏢 + Bodega Completa
+                                            </MudButton>
+                                        }
+                                        @if (currentItems.Any())
+                                        {
+                                            <MudButton Variant="Variant.Text" Color="Color.Info" Size="Size.Small" OnClick="ApplyCurrentBodegaToAllPortfolioSkus" Title="Aplicar esta selección de bodega/logística a todos los SKUs del portafolio actual">
+                                                📦 Aplicar a Todos (@currentItems.Count)
+                                            </MudButton>
+                                        }
+                                        @if (selectedBodega.Any())
+                                        {
+                                            <MudButton Variant="Variant.Text" Color="Color.Error" Size="Size.Small" StartIcon="@Icons.Material.Filled.DeleteSweep" OnClick="ClearSelectedBodega">
+                                                Sin Bodega
+                                            </MudButton>
+                                        }
+                                    </div>
+                                </div>
+
+                                <MudSelect T="int?" Value="selectedBodegaToAdd" ValueChanged="AddBodegaRow" Label="Seleccionar Rubro de Bodega / Montacargas / Servicios / Kardex" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2" Placeholder="Sin bodega propia (operación en planta del cliente)">
+                                    @foreach (var bod in WarehouseLogisticsCatalog.Where(x => !selectedBodega.Contains(x.Id)))
+                                    {
+                                        <MudSelectItem T="int?" Value="@((int?)bod.Id)">🏢 @bod.Nombre — C$ @bod.ProyeccionMensual.ToString("N2")/mes</MudSelectItem>
+                                    }
+                                </MudSelect>
+
+                                @if (selectedBodega.Any())
+                                {
+                                    <MudSimpleTable Style="overflow-x: auto; border-radius: 8px;" Elevation="0" Dense="true" Hover="true" Bordered="true">
+                                        <thead>
+                                            <tr style="background-color: #e8eaf6;">
+                                                <th>Concepto Bodega / Logística</th>
+                                                <th style="width: 165px; text-align: right;">Mensual / Turno</th>
+                                                <th style="width: 48px; text-align: center;"></th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach (var id in selectedBodega)
+                                            {
+                                                var bod = WarehouseLogisticsCatalog.FirstOrDefault(x => x.Id == id);
+                                                if (bod != null)
+                                                {
+                                                    <tr>
+                                                        <td style="vertical-align: middle; font-weight: 600;">@bod.Nombre</td>
+                                                        <td style="text-align: right; vertical-align: middle; font-weight: 700; color: #1a237e;">C$ @bod.ProyeccionMensual.ToString("N2")</td>
+                                                        <td style="text-align: center; vertical-align: middle;">
+                                                            <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Color="Color.Error" Size="Size.Small" OnClick="@(() => RemoveBodegaRow(id))" />
+                                                        </td>
+                                                    </tr>
+                                                }
+                                            }
+                                        </tbody>
+                                    </MudSimpleTable>
+                                    <div class="d-flex justify-space-between flex-wrap gap-2 px-3 py-1 mt-1" style="background: #e8eaf6; border-radius: 6px; font-size: 0.80rem; color: #1a237e;">
+                                        <span>Total Bodega / Mes: <strong>C$ @CalculatedBodegaMensual.ToString("N2")</strong></span>
+                                        <span>Por Turno: <strong>C$ @CalculatedCostoTurnoBodega.ToString("N2")</strong></span>
+                                        <span>Por Unidad: <strong>C$ @CalculatedBodegaUnitaria.ToString("N4")</strong></span>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="px-3 py-2 text-caption text-muted" style="background: #f8fafc; border: 1px dashed #c5cae9; border-radius: 8px;">
+                                        Sin costos de bodega asignados (Maquila en instalaciones del cliente: C$ 0.00/unidad).
                                     </div>
                                 }
                             </div>
@@ -474,6 +552,13 @@
                                         <span>Maquinaria Unit.</span>
                                         <strong>C$ @CalculatedAmortizacionUnitaria.ToString("N4")</strong>
                                     </div>
+                                    @if (CalculatedBodegaUnitaria > 0m)
+                                    {
+                                        <div class="sku-cost-pill">
+                                            <span>Bodega / Logíst. Unit.</span>
+                                            <strong style="color: #90caf9;">C$ @CalculatedBodegaUnitaria.ToString("N4")</strong>
+                                        </div>
+                                    }
                                     @if (CalculatedMateriales > 0m)
                                     {
                                         <div class="sku-cost-pill">
@@ -584,6 +669,7 @@
                                             decimal costoOp = GetItemCostoOperativoUnit(context);
                                             decimal turnosM = GetItemTurnosMes(context);
                                             int eqCount = GetSkuMachineryCount(context.SkuNombre);
+                                            int bodCount = GetSkuBodegaCount(context.SkuNombre);
                                             bool isBeingEdited = ReferenceEquals(editingSkuItem, context);
                                             string rowBg = isBeingEdited ? "background-color: #fff8e1;" : "";
                                         }
@@ -591,7 +677,11 @@
                                             <div class="sku-cell-title">@context.SkuNombre</div>
                                             <MudTooltip Text="@GetSkuMachinerySummary(context.SkuNombre)">
                                                 <span class="sku-cell-sub">
-                                                    ⚙️ @(eqCount > 0 ? $"{eqCount} equipo{(eqCount == 1 ? "" : "s")} efectivo{(eqCount == 1 ? "" : "s")}" : "Sin maquinaria propia")
+                                                    ⚙️ @(eqCount > 0 ? $"{eqCount} equipo{(eqCount == 1 ? "" : "s")}" : "Sin maq. propia")
+                                                    @if (bodCount > 0)
+                                                    {
+                                                        <span style="color: #1a237e; font-weight: 600; margin-left: 6px;">• 🏢 @bodCount rubro@(bodCount == 1 ? "" : "s") bodega</span>
+                                                    }
                                                     @if (isBeingEdited)
                                                     {
                                                         <strong style="color: #ef6c00; margin-left: 4px;">(Editando...)</strong>
@@ -892,7 +982,7 @@
                     <MudTabPanel Text="Maquinaria y Equipos">
                         <MudGrid>
                             <MudItem XS="12" MD="8">
-                                <MudTable Items="machineryList" Hover="true" Dense="true" Elevation="1">
+                                <MudTable Items="ProductionMachineryCatalog" Hover="true" Dense="true" Elevation="1">
                                     <HeaderContent>
                                         <MudTh>ID</MudTh>
                                         <MudTh>Tipo</MudTh>
@@ -944,6 +1034,70 @@
                                         @if (editingMachinery.Id > 0 || !string.IsNullOrEmpty(editingMachinery.Nombre))
                                         {
                                             <MudButton Variant="Variant.Outlined" OnClick="CancelEditMachinery">Limpiar</MudButton>
+                                        }
+                                    </div>
+                                </MudCard>
+                            </MudItem>
+                        </MudGrid>
+                    </MudTabPanel>
+
+                    <MudTabPanel Text="Bodega, Renta y Logística">
+                        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="mb-4" Style="border-radius: 8px;">
+                            Bolsa Mensual Total Bodega (100%): <strong>C$ @(WarehouseLogisticsCatalog.Sum(x => ((x.Precio * x.Cantidad) * (1m + x.PorcentajeRepuestos / 100m)) / Math.Max(1, x.MesesProyeccion)).ToString("N2"))</strong>
+                            • Prorrateo Mensual por Turno Activo: <strong>C$ @(WarehouseLogisticsCatalog.Sum(x => x.ProyeccionMensual).ToString("N2"))</strong>
+                        </MudAlert>
+                        <MudGrid>
+                            <MudItem XS="12" MD="8">
+                                <MudTable Items="WarehouseLogisticsCatalog" Hover="true" Dense="true" Elevation="1">
+                                    <HeaderContent>
+                                        <MudTh>ID</MudTh>
+                                        <MudTh>Concepto Bodega / Servicio / Equipo</MudTh>
+                                        <MudTh Style="text-align: right;">Tarifa / Costo (C$)</MudTh>
+                                        <MudTh Style="text-align: right;">Cant. (m²/h/ud)</MudTh>
+                                        <MudTh Style="text-align: right;">% Mtto</MudTh>
+                                        <MudTh Style="text-align: right;">Meses</MudTh>
+                                        <MudTh Style="text-align: right;">Turnos</MudTh>
+                                        <MudTh Style="text-align: right;">Mensual / Turno</MudTh>
+                                        <MudTh Style="width:90px;">Acciones</MudTh>
+                                    </HeaderContent>
+                                    <RowTemplate>
+                                        <MudTd>@context.Id</MudTd>
+                                        <MudTd Style="font-weight: 600;">🏢 @context.Nombre</MudTd>
+                                        <MudTd Style="text-align: right;">C$ @context.Precio.ToString("N2")</MudTd>
+                                        <MudTd Style="text-align: right;">@context.Cantidad</MudTd>
+                                        <MudTd Style="text-align: right;">@(context.PorcentajeRepuestos > 0 ? $"+{context.PorcentajeRepuestos:N1}%" : "0%")</MudTd>
+                                        <MudTd Style="text-align: right;">@context.MesesProyeccion</MudTd>
+                                        <MudTd Style="text-align: right;">@context.Personas</MudTd>
+                                        <MudTd Style="text-align: right; font-weight:700; color:#1a237e;">C$ @context.ProyeccionMensual.ToString("N2")</MudTd>
+                                        <MudTd>
+                                            <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" Color="Color.Primary" OnClick="@(() => EditBodegaCatalog(context))" />
+                                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" OnClick="@(() => DeleteMachinery(context.Id))" />
+                                        </MudTd>
+                                    </RowTemplate>
+                                </MudTable>
+                            </MudItem>
+                            <MudItem XS="12" MD="4">
+                                <MudCard Outlined="true" Class="pa-4" Style="border-top: 4px solid #1a237e;">
+                                    <MudText Typo="Typo.subtitle1" Class="font-bold mb-2" Style="color: #1a237e;">@(editingBodega.Id > 0 ? "Editar Rubro de Bodega" : "Agregar Rubro de Bodega / Logística")</MudText>
+                                    <MudTextField @bind-Value="editingBodega.Nombre" Label="Concepto (ej. Renta Bodega m², Montacargas h, Luz)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" />
+                                    <MudGrid Spacing="2" Class="mb-2">
+                                        <MudItem XS="7">
+                                            <MudNumericField T="decimal?" Value="bodegaCostoUsd" ValueChanged="OnBodegaUsdChanged" Label="Ref. en Dólares (US$)" Variant="Variant.Outlined" Margin="Margin.Dense" Format="N2" Adornment="Adornment.Start" AdornmentText="US$" HelperText="Opcional: calcula C$ automático" />
+                                        </MudItem>
+                                        <MudItem XS="5">
+                                            <MudNumericField T="decimal" Value="bodegaTipoCambio" ValueChanged="OnBodegaTipoCambioChanged" Label="Tipo Cambio" Variant="Variant.Outlined" Margin="Margin.Dense" Format="N2" />
+                                        </MudItem>
+                                    </MudGrid>
+                                    <MudNumericField T="decimal" @bind-Value="editingBodega.Precio" Label="Tarifa o Costo Unitario (C$)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" Format="N2" Adornment="Adornment.Start" AdornmentText="C$" />
+                                    <MudNumericField T="int" @bind-Value="editingBodega.Cantidad" Label="Cantidad (ej. 400 m², 12 hrs, 4 pallets, 1 mes)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" Min="1" />
+                                    <MudNumericField T="decimal" @bind-Value="editingBodega.PorcentajeRepuestos" Label="% Reserva Mtto / Imprevistos" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" Format="N2" Min="0m" Max="200m" Adornment="Adornment.End" AdornmentText="%" />
+                                    <MudNumericField T="int" @bind-Value="editingBodega.MesesProyeccion" Label="Meses Prorrateo (1 = Gasto Mensual, 12 = Anual)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" Min="1" />
+                                    <MudNumericField T="int" @bind-Value="editingBodega.Personas" Label="Turnos que Comparten Bodega (1 o 2)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" Min="1" HelperText="Use 2 si Diurno y Nocturno comparten la bodega; 1 si opera un solo turno" />
+                                    <div class="d-flex gap-2">
+                                        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveBodegaCatalog">Guardar Rubro</MudButton>
+                                        @if (editingBodega.Id > 0 || !string.IsNullOrEmpty(editingBodega.Nombre))
+                                        {
+                                            <MudButton Variant="Variant.Outlined" OnClick="CancelEditBodegaCatalog">Limpiar</MudButton>
                                         }
                                     </div>
                                 </MudCard>
