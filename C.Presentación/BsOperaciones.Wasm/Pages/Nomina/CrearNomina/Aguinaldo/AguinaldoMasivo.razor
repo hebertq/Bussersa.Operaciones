@@ -1,0 +1,214 @@
+@using Modelo.Entidades.Nomina
+
+<MudOverlay Visible="isProcessing" DarkBackground="true" Absolute="true" ZIndex="9999">
+    <div class="d-flex flex-column align-center">
+        <MudProgressCircular Color="Color.Warning" Indeterminate="true" Size="Size.Large" />
+        <MudText Typo="Typo.h6" Color="Color.Surface" Class="mt-3">@processingText</MudText>
+    </div>
+</MudOverlay>
+
+<div class="d-flex justify-space-between align-center flex-wrap gap-2 mb-3">
+    <div>
+        <MudText Typo="Typo.h5" Class="fw-bold" Style="color: #0f172a;">
+            <MudIcon Icon="@Icons.Material.Filled.CardGiftcard" Color="Color.Warning" Class="mr-2 mb-n1" />
+            GENERACIÓN DE NÓMINA DE AGUINALDOS (13° MES)
+        </MudText>
+        <MudText Typo="Typo.body2" Style="color: #475569;">
+            Al personal <strong>Administrativo</strong> y <strong>Supervisores</strong> se les asume automáticamente su salario completo (Salario Base en <em>Pago de Aguinaldo</em> y el resto compensatorio en <em>Otros Ingresos</em>).
+        </MudText>
+    </div>
+    <div class="d-flex gap-2">
+        <MudButton Variant="Variant.Outlined" Color="Color.Success" StartIcon="@Icons.Custom.FileFormats.FileExcel"
+                   Size="Size.Small" OnClick="ExportarExcelPrevia" Disabled="@(!ElementosFiltrados.Any() || isProcessing)">
+            DESCARGAR EXCEL PREVIA
+        </MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh"
+                   Size="Size.Small" OnClick="CargarPreviaAguinaldo" Disabled="@isProcessing">
+            RECALCULAR DESDE ODOO
+        </MudButton>
+    </div>
+</div>
+
+@* --- BARRA DE CONFIGURACIÓN DEL LOTE Y REGLA COMPENSATORIA --- *@
+<MudPaper Elevation="0" Class="pa-4 mb-4" Style="background-color: #f8fafc; border-radius: 12px; border: 1px solid #e2e8f0;">
+    <MudGrid Spacing="2" AlignItems="AlignItems.Center">
+        <MudItem xs="12" sm="4" md="3">
+            <MudTextField @bind-Value="nombreLote" Label="Nombre / Prefijo del Lote (Odoo)"
+                          Variant="Variant.Outlined" Margin="Margin.Dense"
+                          Placeholder="Ej: Aguinaldo 2026"
+                          Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Label" />
+        </MudItem>
+        <MudItem xs="6" sm="4" md="2">
+            <MudDatePicker Label="Inicio Período" @bind-Date="fechaInicio" Variant="Variant.Outlined" Margin="Margin.Dense" DateFormat="dd/MM/yyyy" />
+        </MudItem>
+        <MudItem xs="6" sm="4" md="2">
+            <MudDatePicker Label="Corte Aguinaldo" Date="fechaFin" DateChanged="OnFechaCorteChanged" Variant="Variant.Outlined" Margin="Margin.Dense" DateFormat="dd/MM/yyyy" />
+        </MudItem>
+        <MudItem xs="12" sm="7" md="3">
+            <MudSelect T="string" Value="modoCompensatorio" ValueChanged="OnModoCompensatorioChanged"
+                       Label="Criterio Salario Admin / Supervisores" Variant="Variant.Outlined" Margin="Margin.Dense">
+                <MudSelectItem Value="@("MES_COMPLETO_100")">Asumir 100% Salario Total Mensual (Completar en Otros Ing.)</MudSelectItem>
+                <MudSelectItem Value="@("PROPORCIONAL")">Salario Total Proporcional a Días Acumulados</MudSelectItem>
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" sm="5" md="2">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ProcesarNominaAguinaldo"
+                       Disabled="@(isProcessing || !SeleccionadosParaProcesar.Any())"
+                       StartIcon="@Icons.Material.Filled.PlayCircle" FullWidth="true" Style="height: 40px; font-weight: 700;">
+                PROCESAR (@SeleccionadosParaProcesar.Count)
+            </MudButton>
+        </MudItem>
+
+        <MudItem xs="12" sm="4" md="3">
+            <MudSelect T="string" @bind-Value="filtroArea" Label="Filtrar por Cliente / Área" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                <MudSelectItem Value="@("TODOS")">Todos los Clientes / Áreas (@ListaAguinaldo.Count)</MudSelectItem>
+                @foreach (var area in AreasDisponibles)
+                {
+                    <MudSelectItem Value="@area">@area (@ListaAguinaldo.Count(x => x.cliente_area == area))</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" sm="4" md="3">
+            <MudSelect T="string" @bind-Value="filtroCategoria" Label="Filtrar por Categoría" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                <MudSelectItem Value="@("TODOS")">Todas las Categorías</MudSelectItem>
+                <MudSelectItem Value="@("ADMIN_SUP")">Administrativos + Supervisores (@ListaAguinaldo.Count(x => x.asume_salario_completo))</MudSelectItem>
+                <MudSelectItem Value="@("ADMINISTRATIVO")">Solo Administrativos</MudSelectItem>
+                <MudSelectItem Value="@("SUPERVISOR")">Solo Supervisores</MudSelectItem>
+                <MudSelectItem Value="@("OPERATIVO")">Solo Operativos</MudSelectItem>
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" sm="4" md="3">
+            <MudTextField @bind-Value="textoBusqueda" Placeholder="Buscar por nombre, código o cédula..."
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Clearable="true"
+                          Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" />
+        </MudItem>
+        <MudItem xs="12" md="3" Class="d-flex align-center">
+            <MudSwitch T="bool" @bind-Value="agruparPorCliente" Color="Color.Success" Dense="true"
+                       Label="Separar lotes por Cliente/Área" />
+        </MudItem>
+    </MudGrid>
+</MudPaper>
+
+@* --- TARJETAS KPI RESUMEN EN VIVO --- *@
+<MudGrid Spacing="2" Class="mb-4">
+    <MudItem xs="12" sm="6" md="3">
+        <MudPaper Elevation="1" Class="pa-3" Style="border-left: 4px solid #2563eb; border-radius: 10px;">
+            <MudText Typo="Typo.caption" Style="color: #64748b; font-weight: 700;">SELECCIONADOS EN VISTA</MudText>
+            <MudText Typo="Typo.h6" Style="font-weight: 800; color: #0f172a;">@SeleccionadosVista.Count colab.</MudText>
+            <MudText Typo="Typo.caption" Style="color: #2563eb;">
+                @SeleccionadosVista.Count(x => x.asume_salario_completo) Admin/Sup • @SeleccionadosVista.Count(x => !x.asume_salario_completo) Operativos
+            </MudText>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" sm="6" md="3">
+        <MudPaper Elevation="1" Class="pa-3" Style="border-left: 4px solid #059669; border-radius: 10px;">
+            <MudText Typo="Typo.caption" Style="color: #64748b; font-weight: 700;">AGUINALDO BASE (REGLA i0206)</MudText>
+            <MudText Typo="Typo.h6" Style="font-weight: 800; color: #065f46;">C$ @SeleccionadosVista.Sum(x => x.monto_aguinaldo_base).ToString("N2")</MudText>
+            <MudText Typo="Typo.caption" Style="color: #059669;">Calculado sobre Salario Base Contrato</MudText>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" sm="6" md="3">
+        <MudPaper Elevation="1" Class="pa-3" Style="border-left: 4px solid #d97706; border-radius: 10px;">
+            <MudText Typo="Typo.caption" Style="color: #64748b; font-weight: 700;">OTROS INGRESOS COMPENSATORIO (oin)</MudText>
+            <MudText Typo="Typo.h6" Style="font-weight: 800; color: #b45309;">C$ @SeleccionadosVista.Sum(x => x.otros_ingresos_compensatorio).ToString("N2")</MudText>
+            <MudText Typo="Typo.caption" Style="color: #d97706;">Complemento salarial Admin y Supervisores</MudText>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" sm="6" md="3">
+        <MudPaper Elevation="1" Class="pa-3" Style="border-left: 4px solid #0f172a; background: #f0fdf4; border-radius: 10px;">
+            <MudText Typo="Typo.caption" Style="color: #166534; font-weight: 700;">TOTAL NETO AGUINALDO A PAGAR</MudText>
+            <MudText Typo="Typo.h6" Style="font-weight: 900; color: #14532d;">C$ @SeleccionadosVista.Sum(x => x.total_neto).ToString("N2")</MudText>
+            <MudText Typo="Typo.caption" Style="color: #15803d;">Exento de INSS Laboral y Patronal (Art. 97 CT)</MudText>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+@* --- TABLA DETALLADA EDITABLE --- *@
+<MudTable Items="@ElementosFiltrados" Dense="true" Hover="true" Bordered="true" Striped="true" FixedHeader="true" Height="540px" Elevation="1" Style="border-radius: 10px;">
+    <ToolBarContent>
+        <MudCheckBox T="bool" Value="@TodosVistaSeleccionados" ValueChanged="ToggleSeleccionarTodosVista" Color="Color.Primary" Dense="true" Label="Seleccionar todos en vista" />
+        <MudSpacer />
+        <MudChip T="string" Color="Color.Info" Size="Size.Small" Variant="Variant.Outlined">
+            Mostrando @ElementosFiltrados.Count de @ListaAguinaldo.Count activos
+        </MudChip>
+    </ToolBarContent>
+    <HeaderContent>
+        <MudTh Style="width: 44px;"></MudTh>
+        <MudTh>Colaborador</MudTh>
+        <MudTh>Cliente / Área</MudTh>
+        <MudTh>Rol / Salario Completo</MudTh>
+        <MudTh Style="text-align: right;">Salario Base</MudTh>
+        <MudTh Style="text-align: right;">Compensatorio</MudTh>
+        <MudTh Style="text-align: right;">Días Agui.</MudTh>
+        <MudTh Style="text-align: right;">Aguinaldo (i0206)</MudTh>
+        <MudTh Style="text-align: right; min-width: 135px;">Otros Ingresos (oin)</MudTh>
+        <MudTh Style="text-align: right;">Total Neto</MudTh>
+        <MudTh Style="min-width: 145px;">Pago</MudTh>
+        <MudTh Style="width: 82px; text-align: center;">Acciones</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd>
+            <MudCheckBox T="bool" @bind-Value="context.seleccionado" Color="Color.Primary" Dense="true" />
+        </MudTd>
+        <MudTd DataLabel="Colaborador">
+            <div style="font-weight: 700; color: #0f172a; font-size: 0.84rem;">@context.nombre</div>
+            <div style="font-size: 0.73rem; color: #64748b;">#@context.codigo_empleado • @context.identificacion</div>
+        </MudTd>
+        <MudTd DataLabel="Área">
+            <div style="font-weight: 600; font-size: 0.82rem;">@context.cliente_area</div>
+            <div style="font-size: 0.72rem; color: #64748b;">@context.cargo</div>
+        </MudTd>
+        <MudTd DataLabel="Categoría">
+            <div class="d-flex align-center gap-1">
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Filled"
+                         Color="@(context.categoria_aguinaldo == "ADMINISTRATIVO" ? Color.Warning : (context.categoria_aguinaldo == "SUPERVISOR" ? Color.Info : Color.Default))">
+                    @context.categoria_aguinaldo
+                </MudChip>
+                <MudSwitch T="bool" Value="@context.asume_salario_completo"
+                           ValueChanged="@((bool v) => OnToggleFilaSalarioCompleto(context, v))"
+                           Color="Color.Warning" Dense="true" Title="Asumir todo su salario y completar en Otros Ingresos" />
+            </div>
+        </MudTd>
+        <MudTd DataLabel="Salario Base" Style="text-align: right; white-space: nowrap;">
+            C$ @context.salario_base.ToString("N2")
+        </MudTd>
+        <MudTd DataLabel="Compensatorio" Style="text-align: right; white-space: nowrap; color: #b45309; font-weight: 600;">
+            @(context.compensatorio_mensual > 0 ? $"C$ {context.compensatorio_mensual:N2}" : "—")
+        </MudTd>
+        <MudTd DataLabel="Días Agui." Style="text-align: right; width: 95px;">
+            <MudNumericField T="decimal" Value="@context.dias_aguinaldo"
+                             ValueChanged="@((decimal d) => OnDiasFilaChanged(context, d))"
+                             Format="N2" HideSpinButtons="true" Variant="Variant.Outlined" Margin="Margin.Dense" Min="0m" Max="30m" />
+        </MudTd>
+        <MudTd DataLabel="Aguinaldo Base" Style="text-align: right; white-space: nowrap; font-weight: 700; color: #065f46;">
+            C$ @context.monto_aguinaldo_base.ToString("N2")
+        </MudTd>
+        <MudTd DataLabel="Otros Ingresos" Style="text-align: right; width: 140px;">
+            <MudNumericField T="decimal" Value="@context.otros_ingresos_compensatorio"
+                             ValueChanged="@((decimal val) => OnOtrosIngresosFilaChanged(context, val))"
+                             Format="N2" HideSpinButtons="true" Variant="Variant.Outlined" Margin="Margin.Dense" Min="0m" />
+        </MudTd>
+        <MudTd DataLabel="Total Neto" Style="text-align: right; white-space: nowrap; font-weight: 800; color: #14532d; background: #f0fdf4;">
+            C$ @context.total_neto.ToString("N2")
+        </MudTd>
+        <MudTd DataLabel="Pago">
+            <MudSelect T="string" Value="@context.tipo_pago" ValueChanged="@((string t) => OnTipoPagoFilaChanged(context, t))"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                <MudSelectItem Value="@("TRANSFERENCIA")">Transferencia</MudSelectItem>
+                <MudSelectItem Value="@("CHEQUE")">Cheque</MudSelectItem>
+                <MudSelectItem Value="@("EFECTIVO")">Efectivo</MudSelectItem>
+            </MudSelect>
+        </MudTd>
+        <MudTd Style="text-align: center; white-space: nowrap;">
+            <MudIconButton Icon="@Icons.Material.Filled.Edit" Color="Color.Warning" Size="Size.Small"
+                           OnClick="@(() => AbrirDialogoEdicion(context))" Title="Editar detalle completo" />
+            <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Color="Color.Error" Size="Size.Small"
+                           OnClick="@(() => QuitarColaborador(context))" Title="Excluir de esta corrida" />
+        </MudTd>
+    </RowTemplate>
+    <NoRecordsContent>
+        <div class="pa-8 text-center" style="color: #64748b;">
+            No se encontraron colaboradores con los filtros actuales.
+        </div>
+    </NoRecordsContent>
+</MudTable>

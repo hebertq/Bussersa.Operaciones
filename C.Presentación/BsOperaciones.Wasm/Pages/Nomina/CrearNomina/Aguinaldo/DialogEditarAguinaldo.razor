@@ -1,0 +1,161 @@
+@using Modelo.Entidades.Nomina
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">
+            <MudIcon Icon="@Icons.Material.Filled.CardGiftcard" Color="Color.Warning" Class="mr-2 mb-n1" />
+            Editar Aguinaldo: @Item.nombre
+        </MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudContainer Style="max-height: 520px; overflow-y: auto;" Class="px-1">
+            <MudGrid Spacing="2">
+                <MudItem xs="12">
+                    <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
+                        <strong>@Item.cliente_area</strong> • @(string.IsNullOrWhiteSpace(Item.cargo) ? "Colaborador" : Item.cargo) (@Item.categoria_aguinaldo)
+                    </MudAlert>
+                </MudItem>
+
+                <MudItem xs="12">
+                    <MudSwitch T="bool"
+                               Value="@Item.asume_salario_completo"
+                               ValueChanged="OnToggleSalarioCompleto"
+                               Color="Color.Warning"
+                               Label="Asumir Salario Completo como Aguinaldo (completar resto compensatorio en Otros Ingresos)" />
+                </MudItem>
+
+                <MudItem xs="6" sm="4">
+                    <MudNumericField T="decimal" Value="@Item.salario_base" ReadOnly="true" Variant="Variant.Filled" Margin="Margin.Dense" Label="Salario Base (C$)" Format="N2" />
+                </MudItem>
+                <MudItem xs="6" sm="4">
+                    <MudNumericField T="decimal" Value="@Item.compensatorio_mensual" ValueChanged="OnCompensatorioChanged" Variant="Variant.Outlined" Margin="Margin.Dense" Label="Compensatorio Mes (C$)" Format="N2" Min="0m" />
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudNumericField T="decimal" Value="@Item.salario_total_mensual" ReadOnly="true" Variant="Variant.Filled" Margin="Margin.Dense" Label="Salario Total Mes (C$)" Format="N2" />
+                </MudItem>
+
+                <MudItem xs="6" sm="4">
+                    <MudNumericField T="decimal" Value="@Item.dias_aguinaldo" ValueChanged="OnDiasChanged" Variant="Variant.Outlined" Margin="Margin.Dense" Label="Días Aguinaldo" Format="N2" Min="0m" Max="30m" />
+                </MudItem>
+                <MudItem xs="6" sm="4">
+                    <MudNumericField T="decimal" Value="@Item.monto_aguinaldo_base" ReadOnly="true" Variant="Variant.Filled" Margin="Margin.Dense" Label="Aguinaldo Base i0206 (C$)" Format="N2" />
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudNumericField T="decimal" Value="@Item.otros_ingresos_compensatorio" ValueChanged="OnOtrosIngresosManualChanged" Variant="Variant.Outlined" Margin="Margin.Dense" Label="Otros Ingresos oin (C$)" Format="N2" Min="0m" HelperText="Resto compensatorio" />
+                </MudItem>
+
+                <MudItem xs="12">
+                    <MudDivider Class="my-1" />
+                    <MudText Typo="Typo.subtitle2" Color="Color.Secondary">Bonos y Deducciones Opcionales</MudText>
+                </MudItem>
+
+                <MudItem xs="4">
+                    <MudNumericField T="decimal" @bind-Value="Item.bonos" Variant="Variant.Outlined" Margin="Margin.Dense" Label="Bonos (C$)" Format="N2" Min="0m" />
+                </MudItem>
+                <MudItem xs="4">
+                    <MudNumericField T="decimal" @bind-Value="Item.prestamos" Variant="Variant.Outlined" Margin="Margin.Dense" Label="Préstamos (C$)" Format="N2" Min="0m" />
+                </MudItem>
+                <MudItem xs="4">
+                    <MudNumericField T="decimal" @bind-Value="Item.otras_deducciones" Variant="Variant.Outlined" Margin="Margin.Dense" Label="Otras Deduc. (C$)" Format="N2" Min="0m" />
+                </MudItem>
+
+                <MudItem xs="12" sm="@(UsaReferencia ? 6 : 12)">
+                    <MudSelect T="string"
+                               Label="Método de Pago"
+                               Value="@(string.IsNullOrWhiteSpace(Item.tipo_pago) ? "TRANSFERENCIA" : Item.tipo_pago.ToUpperInvariant())"
+                               ValueChanged="OnChangeTipoPago"
+                               Variant="Variant.Outlined"
+                               Margin="Margin.Dense">
+                        <MudSelectItem Value="@("TRANSFERENCIA")">Transferencia</MudSelectItem>
+                        <MudSelectItem Value="@("CHEQUE")">Cheque</MudSelectItem>
+                        <MudSelectItem Value="@("EFECTIVO")">Efectivo</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+
+                @if (UsaReferencia)
+                {
+                    <MudItem xs="12" sm="6">
+                        <MudTextField T="string"
+                                      @bind-Value="Item.numero_cheque"
+                                      Label="Referencia / N° Cheque"
+                                      Placeholder="@(Item.tipo_pago == "TRANSFERENCIA" ? "Ej: TRF-2026" : "Ej: CHQ-00125")"
+                                      Variant="Variant.Outlined"
+                                      Margin="Margin.Dense" />
+                    </MudItem>
+                }
+
+                <MudItem xs="12">
+                    <MudPaper Elevation="0" Class="pa-3 d-flex justify-space-between align-center" Style="background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px;">
+                        <MudText Typo="Typo.subtitle2" Style="color: #065f46; font-weight: 700;">TOTAL NETO A RECIBIR:</MudText>
+                        <MudText Typo="Typo.h6" Style="color: #047857; font-weight: 800;">C$ @Item.total_neto.ToString("N2")</MudText>
+                    </MudPaper>
+                </MudItem>
+            </MudGrid>
+        </MudContainer>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancelar</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Submit">Aplicar Cambios</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public AguinaldoPreviewItem Item { get; set; } = new();
+    [Parameter] public string ModoCompensatorio { get; set; } = "PROPORCIONAL";
+
+    private bool UsaReferencia => Item.tipo_pago == "CHEQUE" || Item.tipo_pago == "TRANSFERENCIA";
+
+    private void RecalcularMontos()
+    {
+        Item.monto_aguinaldo_base = Math.Round((Item.salario_base / 30m) * Item.dias_aguinaldo, 2);
+        if (!Item.asume_salario_completo)
+        {
+            Item.otros_ingresos_compensatorio = 0m;
+        }
+        else if (ModoCompensatorio == "MES_COMPLETO_100")
+        {
+            Item.otros_ingresos_compensatorio = Math.Max(0m, Math.Round(Item.salario_total_mensual - Item.monto_aguinaldo_base, 2));
+        }
+        else
+        {
+            Item.otros_ingresos_compensatorio = Math.Round((Item.compensatorio_mensual / 30m) * Item.dias_aguinaldo, 2);
+        }
+    }
+
+    private void OnToggleSalarioCompleto(bool val)
+    {
+        Item.asume_salario_completo = val;
+        Item.editado_manual = false;
+        RecalcularMontos();
+    }
+
+    private void OnCompensatorioChanged(decimal val)
+    {
+        Item.compensatorio_mensual = Math.Max(0m, val);
+        Item.editado_manual = false;
+        RecalcularMontos();
+    }
+
+    private void OnDiasChanged(decimal val)
+    {
+        Item.dias_aguinaldo = Math.Clamp(val, 0m, 30m);
+        RecalcularMontos();
+    }
+
+    private void OnOtrosIngresosManualChanged(decimal val)
+    {
+        Item.otros_ingresos_compensatorio = Math.Max(0m, val);
+        Item.editado_manual = true;
+    }
+
+    private void OnChangeTipoPago(string val)
+    {
+        Item.tipo_pago = string.IsNullOrWhiteSpace(val) ? "TRANSFERENCIA" : val.Trim().ToUpperInvariant();
+        if (Item.tipo_pago == "EFECTIVO")
+            Item.numero_cheque = string.Empty;
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+    private void Submit() => MudDialog.Close(DialogResult.Ok(Item));
+}

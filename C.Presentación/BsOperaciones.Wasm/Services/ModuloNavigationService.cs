@@ -213,10 +213,20 @@ namespace BsOperaciones.Services
                 ColorSombra = "rgba(5, 150, 105, 0.25)",
                 RutaPrincipal = "/nomina",
                 MenuResourceId = 8,
-                ChildMenuIds = new[] { 8, 9, 21, 39, 51, 52, 60, 30, 31, 32, 73 },
+                ChildMenuIds = new[] { 8, 9, 10, 19, 20, 21, 39, 51, 52, 60, 30, 31, 32, 73, 74 },
                 PrefijosRuta = new[] { "/nomina", "/rrhh" },
                 Herramientas = new()
                 {
+                    new ModuloHerramientaItem
+                    {
+                        Titulo = "Crear Nómina Aguinaldo",
+                        Subtitulo = "Generación de nómina anual de aguinaldo (décimo tercer mes), con salario completo y complemento en otros ingresos para administrativos y supervisores.",
+                        Icono = Icons.Material.Filled.CardGiftcard,
+                        Ruta = "/nomina/aguinaldo",
+                        MenuResourceId = 19,
+                        Color = "#d97706",
+                        Badge = "13° Mes"
+                    },
                     new ModuloHerramientaItem
                     {
                         Titulo = "Envío WhatsApp (Días y Colillas)",

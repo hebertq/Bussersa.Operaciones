@@ -1,0 +1,284 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
+using MediatR;
+using MudBlazor;
+using BsOperaciones.Application.Features.Odoo.Command;
+using BsOperaciones.Application.Features.Odoo.Queries;
+using Modelo.Entidades.Nomina;
+using Utilidades.ClasesGenericas;
+
+namespace BsOperaciones.Pages.Nomina.CrearNomina.Aguinaldo
+{
+    public partial class AguinaldoMasivo : ComponentBase
+    {
+        [Inject] protected IMediator _mediator { get; set; } = default!;
+        [Inject] protected ISnackbar Snackbar { get; set; } = default!;
+        [Inject] protected IJSRuntime JS { get; set; } = default!;
+        [Inject] protected IDialogService DialogService { get; set; } = default!;
+
+        protected List<AguinaldoPreviewItem> ListaAguinaldo = new();
+        protected DateTime? fechaInicio = new DateTime(DateTime.Now.Year - 1, 12, 1);
+        protected DateTime? fechaFin = new DateTime(DateTime.Now.Year, 11, 30);
+        protected string nombreLote = $"Aguinaldo {DateTime.Now.Year}";
+        protected string modoCompensatorio = "MES_COMPLETO_100"; // Por defecto: asume todo su salario mensual completo como aguinaldo y completa el resto en Otros Ingresos
+        protected string filtroArea = "TODOS";
+        protected string filtroCategoria = "TODOS";
+        protected string textoBusqueda = string.Empty;
+        protected bool agruparPorCliente = true;
+        protected bool isProcessing = false;
+        protected string processingText = "Calculando nómina de aguinaldos...";
+
+        protected List<string> AreasDisponibles => ListaAguinaldo
+            .Select(x => x.cliente_area)
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct()
+            .OrderBy(x => x)
+            .ToList();
+
+        protected List<AguinaldoPreviewItem> ElementosFiltrados => ListaAguinaldo
+            .Where(x => filtroArea == "TODOS" || string.Equals(x.cliente_area, filtroArea, StringComparison.OrdinalIgnoreCase))
+            .Where(x =>
+                filtroCategoria == "TODOS" ||
+                (filtroCategoria == "ADMIN_SUP" && x.asume_salario_completo) ||
+                string.Equals(x.categoria_aguinaldo, filtroCategoria, StringComparison.OrdinalIgnoreCase))
+            .Where(x => string.IsNullOrWhiteSpace(textoBusqueda)
+                || x.nombre.Contains(textoBusqueda, StringComparison.OrdinalIgnoreCase)
+                || x.identificacion.Contains(textoBusqueda, StringComparison.OrdinalIgnoreCase)
+                || x.codigo_empleado.ToString().Contains(textoBusqueda.Trim()))
+            .ToList();
+
+        protected List<AguinaldoPreviewItem> SeleccionadosVista => ElementosFiltrados.Where(x => x.seleccionado).ToList();
+        protected List<AguinaldoPreviewItem> SeleccionadosParaProcesar => ElementosFiltrados.Where(x => x.seleccionado && x.total_neto > 0m).ToList();
+        protected bool TodosVistaSeleccionados => ElementosFiltrados.Any() && ElementosFiltrados.All(x => x.seleccionado);
+
+        protected override async Task OnInitializedAsync()
+        {
+            await CargarPreviaAguinaldo();
+        }
+
+        protected async Task OnFechaCorteChanged(DateTime? nuevaFecha)
+        {
+            if (!nuevaFecha.HasValue) return;
+            fechaFin = nuevaFecha.Value.Date;
+            fechaInicio = new DateTime(fechaFin.Value.Year - 1, 12, 1);
+            nombreLote = $"Aguinaldo {fechaFin.Value.Year}";
+            await CargarPreviaAguinaldo();
+        }
+
+        protected async Task CargarPreviaAguinaldo()
+        {
+            isProcessing = true;
+            processingText = "Extrayendo contratos activos, días acumulados y paquetes compensatorios...";
+            StateHasChanged();
+
+            try
+            {
+                var corte = fechaFin ?? new DateTime(DateTime.Now.Year, 11, 30);
+                var result = await _mediator.Send(new GetAguinaldoPreviewQuery(corte, 0));
+                if (result.Respuesta != null && result.Respuesta.ExisteError)
+                {
+                    Snackbar.Add("Error al cargar previa de aguinaldo: " + result.Respuesta.MensajeError, Severity.Error);
+                    return;
+                }
+
+                ListaAguinaldo = result.Model?.ToList() ?? new List<AguinaldoPreviewItem>();
+                AplicarModoCompensatorioATodos();
+            }
+            finally
+            {
+                isProcessing = false;
+                StateHasChanged();
+            }
+        }
+
+        protected void OnModoCompensatorioChanged(string nuevoModo)
+        {
+            modoCompensatorio = nuevoModo;
+            AplicarModoCompensatorioATodos();
+        }
+
+        private void RecalcularItem(AguinaldoPreviewItem item)
+        {
+            item.monto_aguinaldo_base = Math.Round((item.salario_base / 30m) * item.dias_aguinaldo, 2);
+
+            if (!item.asume_salario_completo)
+            {
+                if (!item.editado_manual)
+                    item.otros_ingresos_compensatorio = 0m;
+                return;
+            }
+
+            if (item.editado_manual) return;
+
+            if (modoCompensatorio == "MES_COMPLETO_100")
+            {
+                // Asume TODO su salario mensual completo (Base + Compensatorio) y pone toda la diferencia faltante en Otros Ingresos
+                item.otros_ingresos_compensatorio = Math.Max(0m, Math.Round(item.salario_total_mensual - item.monto_aguinaldo_base, 2));
+            }
+            else
+            {
+                // Proporcional a los días acumulados de aguinaldo sobre su Salario Completo
+                item.otros_ingresos_compensatorio = Math.Round((item.compensatorio_mensual / 30m) * item.dias_aguinaldo, 2);
+            }
+        }
+
+        private void AplicarModoCompensatorioATodos()
+        {
+            foreach (var item in ListaAguinaldo)
+            {
+                RecalcularItem(item);
+                item.seleccionado = item.total_neto > 0m;
+            }
+        }
+
+        protected void ToggleSeleccionarTodosVista(bool seleccionar)
+        {
+            foreach (var item in ElementosFiltrados)
+            {
+                item.seleccionado = seleccionar;
+            }
+        }
+
+        protected void OnToggleFilaSalarioCompleto(AguinaldoPreviewItem item, bool valor)
+        {
+            item.asume_salario_completo = valor;
+            item.editado_manual = false;
+            RecalcularItem(item);
+        }
+
+        protected void OnDiasFilaChanged(AguinaldoPreviewItem item, decimal dias)
+        {
+            item.dias_aguinaldo = Math.Clamp(dias, 0m, 30m);
+            RecalcularItem(item);
+        }
+
+        protected void OnOtrosIngresosFilaChanged(AguinaldoPreviewItem item, decimal monto)
+        {
+            item.otros_ingresos_compensatorio = Math.Max(0m, monto);
+            item.editado_manual = true;
+        }
+
+        protected void OnTipoPagoFilaChanged(AguinaldoPreviewItem item, string tipo)
+        {
+            item.tipo_pago = string.IsNullOrWhiteSpace(tipo) ? "TRANSFERENCIA" : tipo.Trim().ToUpperInvariant();
+            if (item.tipo_pago == "EFECTIVO")
+                item.numero_cheque = string.Empty;
+        }
+
+        protected void QuitarColaborador(AguinaldoPreviewItem item)
+        {
+            ListaAguinaldo.Remove(item);
+        }
+
+        protected async Task AbrirDialogoEdicion(AguinaldoPreviewItem item)
+        {
+            var clon = JsonSerializer.Deserialize<AguinaldoPreviewItem>(JsonSerializer.Serialize(item)) ?? new AguinaldoPreviewItem();
+            var parameters = new DialogParameters
+            {
+                ["Item"] = clon,
+                ["ModoCompensatorio"] = modoCompensatorio
+            };
+            var options = new DialogOptions
+            {
+                CloseButton = true,
+                MaxWidth = MaxWidth.Small,
+                FullWidth = true,
+                BackdropClick = false
+            };
+
+            var dialog = await DialogService.ShowAsync<DialogEditarAguinaldo>("Detalle de Aguinaldo", parameters, options);
+            var res = await dialog.Result;
+            if (!res.Canceled && res.Data is AguinaldoPreviewItem actualizado)
+            {
+                int idx = ListaAguinaldo.FindIndex(x => x.employee_id == item.employee_id && x.contrato == item.contrato);
+                if (idx >= 0)
+                {
+                    ListaAguinaldo[idx] = actualizado;
+                    StateHasChanged();
+                    Snackbar.Add($"Aguinaldo actualizado para {actualizado.nombre}.", Severity.Info);
+                }
+            }
+        }
+
+        protected async Task ExportarExcelPrevia()
+        {
+            var datos = SeleccionadosVista.Any() ? SeleccionadosVista : ElementosFiltrados;
+            if (!datos.Any()) return;
+
+            isProcessing = true;
+            processingText = "Generando archivo Excel de revisión...";
+            StateHasChanged();
+            await Task.Delay(40);
+
+            try
+            {
+                var base64 = DataExcel.CreateExcel(datos, "Previa_Aguinaldo");
+                await JS.InvokeVoidAsync("downloadFile", "application/xlsx", base64, $"Previa_Nomina_Aguinaldo_{DateTime.Now:yyyyMMdd_HHmm}.xlsx");
+            }
+            catch (Exception ex)
+            {
+                Snackbar.Add("Error al exportar Excel: " + ex.Message, Severity.Error);
+            }
+            finally
+            {
+                isProcessing = false;
+            }
+        }
+
+        protected async Task ProcesarNominaAguinaldo()
+        {
+            var seleccionados = SeleccionadosParaProcesar;
+            if (!seleccionados.Any())
+            {
+                Snackbar.Add("Seleccione al menos un colaborador con monto mayor a cero para generar la nómina.", Severity.Warning);
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(nombreLote))
+            {
+                Snackbar.Add("Ingrese el nombre o prefijo del lote de aguinaldo.", Severity.Warning);
+                return;
+            }
+
+            isProcessing = true;
+            processingText = $"Generando nómina de aguinaldo para {seleccionados.Count} colaboradores en Odoo...";
+            StateHasChanged();
+
+            try
+            {
+                var cmd = new CreateAguinaldoPayrollCommand
+                {
+                    Inicio = fechaInicio ?? new DateTime(DateTime.Now.Year - 1, 12, 1),
+                    Fin = fechaFin ?? new DateTime(DateTime.Now.Year, 11, 30),
+                    Nombre = nombreLote.Trim(),
+                    AgruparPorCliente = agruparPorCliente,
+                    Model = seleccionados
+                };
+
+                var response = await _mediator.Send(cmd);
+                if (response.Respuesta != null && response.Respuesta.ExisteError)
+                {
+                    Snackbar.Add("Error al generar aguinaldo: " + response.Respuesta.MensajeError, Severity.Error);
+                }
+                else
+                {
+                    Snackbar.Add(
+                        string.IsNullOrWhiteSpace(response.Respuesta?.MensajeError)
+                            ? "Nómina(s) de Aguinaldo creadas exitosamente en Odoo."
+                            : response.Respuesta!.MensajeError,
+                        Severity.Success);
+                }
+            }
+            finally
+            {
+                isProcessing = false;
+                StateHasChanged();
+            }
+        }
+    }
+}
