@@ -158,6 +158,9 @@ namespace BsOperaciones.Pages.Nomina.CrearNomina.Quincenal
             public int CantidadEmpleados { get; set; }
             public decimal TotalDias { get; set; }
             public decimal TotalHorasExtras { get; set; }
+            public decimal TotalDiasAguinaldo { get; set; }
+            public decimal TotalOtrosIngresos { get; set; }
+            public bool EsSoloAguinaldo { get; set; }
             public List<diasxpagarperiodo> Empleados { get; set; } = new();
         }
 
@@ -182,14 +185,18 @@ namespace BsOperaciones.Pages.Nomina.CrearNomina.Quincenal
 
                     int operId = matchOper?.id ?? 0;
 
+                    var listaEmp = g.ToList();
                     return new ResumenClienteGroup
                     {
                         NombreCliente = clienteNombre,
                         EmpresaId = operId,
-                        CantidadEmpleados = g.Count(),
-                        TotalDias = g.Sum(x => x.totaldias),
-                        TotalHorasExtras = g.Sum(x => x.hexpagar),
-                        Empleados = g.ToList()
+                        CantidadEmpleados = listaEmp.Count,
+                        TotalDias = listaEmp.Sum(x => x.totaldias),
+                        TotalHorasExtras = listaEmp.Sum(x => x.hexpagar),
+                        TotalDiasAguinaldo = listaEmp.Sum(x => x.aguinaldo),
+                        TotalOtrosIngresos = listaEmp.Sum(x => x.otros_ingresos),
+                        EsSoloAguinaldo = listaEmp.All(x => x.totaldias == 0m && x.diastrabajados == 0m && (x.aguinaldo > 0m || x.otros_ingresos > 0m)),
+                        Empleados = listaEmp
                     };
                 }).ToList();
         }
@@ -225,7 +232,9 @@ namespace BsOperaciones.Pages.Nomina.CrearNomina.Quincenal
                     if (empId == 0 && empresa > 0) empId = empresa;
 
                     string clientenomina = grupo.NombreCliente;
-                    string nominanombre = (FchaHasta.Day <= 20 ? "1ra " : "2da ") + "Nómina de " + clientenomina + " " + _Util.AnyoMesLetras(FchaHasta);
+                    string nominanombre = grupo.EsSoloAguinaldo
+                        ? $"Aguinaldo de {clientenomina} {FchaHasta:yyyy}"
+                        : (FchaHasta.Day <= 20 ? "1ra " : "2da ") + "Nómina de " + clientenomina + " " + _Util.AnyoMesLetras(FchaHasta);
 
                     listaNominas.Add(new SolicitarNomina
                     {

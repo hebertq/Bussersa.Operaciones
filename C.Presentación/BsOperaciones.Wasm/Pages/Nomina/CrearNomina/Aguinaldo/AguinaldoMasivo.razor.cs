@@ -97,12 +97,6 @@ namespace BsOperaciones.Pages.Nomina.CrearNomina.Aguinaldo
             }
         }
 
-        protected void OnModoCompensatorioChanged(string nuevoModo)
-        {
-            modoCompensatorio = nuevoModo;
-            AplicarModoCompensatorioATodos();
-        }
-
         private void RecalcularItem(AguinaldoPreviewItem item)
         {
             item.monto_aguinaldo_base = Math.Round((item.salario_base / 30m) * item.dias_aguinaldo, 2);
@@ -116,7 +110,6 @@ namespace BsOperaciones.Pages.Nomina.CrearNomina.Aguinaldo
 
             if (item.editado_manual) return;
 
-            // Proporcional a los días de aguinaldo acumulados sobre el Salario Total Mensual (Base + Compensatorio)
             decimal totalProporcionalSalarioCompleto = Math.Round((item.salario_total_mensual / 30m) * item.dias_aguinaldo, 2);
             item.otros_ingresos_compensatorio = Math.Max(0m, Math.Round(totalProporcionalSalarioCompleto - item.monto_aguinaldo_base, 2));
         }
@@ -275,7 +268,6 @@ namespace BsOperaciones.Pages.Nomina.CrearNomina.Aguinaldo
                     row++;
                 }
 
-                // Fila de totales
                 ws.Cells[row, 2].Value = $"TOTAL ({datos.Count} colaboradores)";
                 ws.Cells[row, 2].Style.Font.Bold = true;
                 ws.Cells[row, 8].Value = datos.Sum(x => x.salario_base);
@@ -308,6 +300,124 @@ namespace BsOperaciones.Pages.Nomina.CrearNomina.Aguinaldo
             catch (Exception ex)
             {
                 Snackbar.Add("Error al exportar Excel: " + ex.Message, Severity.Error);
+            }
+            finally
+            {
+                isProcessing = false;
+                StateHasChanged();
+            }
+        }
+
+        protected async Task ExportarFormatoDiasPorPagar()
+        {
+            var baseDatos = SeleccionadosVista.Any() ? SeleccionadosVista : ElementosFiltrados;
+            var datos = baseDatos
+                .Where(x => x.dias_aguinaldo > 0m || x.otros_ingresos_compensatorio > 0m)
+                .OrderBy(x => x.cliente_area)
+                .ThenBy(x => x.codigo_empleado)
+                .ToList();
+
+            if (!datos.Any())
+            {
+                Snackbar.Add("No hay colaboradores con días de aguinaldo u otros ingresos mayores a 0 para exportar.", Severity.Warning);
+                return;
+            }
+
+            isProcessing = true;
+            processingText = "Generando plantilla Nomina_Consolidada para Odoo...";
+            StateHasChanged();
+            await Task.Delay(30);
+
+            try
+            {
+                ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
+                using var pack = new ExcelPackage();
+
+                // Hoja 1: Desglose (estructura idéntica a Días por Pagar / Nomina_Consolidada)
+                var ws = pack.Workbook.Worksheets.Add("Desglose");
+
+                string[] headers = new[]
+                {
+                    "area", "tipoempleado", "id", "nombre",
+                    "dias habiles", "diastrabajados", "diasferiados", "aguinaldo",
+                    "vacdes", "vacpag", "subsidios", "justificados", "injustificados",
+                    "cuarentena", "suspension", "septimo", "totaldias",
+                    "hexpagar", "bono", "otros ingresos", "otras deducciones"
+                };
+
+                for (int c = 0; c < headers.Length; c++)
+                {
+                    ws.Cells[1, c + 1].Value = headers[c];
+                }
+
+                int row = 2;
+                foreach (var x in datos)
+                {
+                    ws.Cells[row, 1].Value = string.IsNullOrWhiteSpace(x.cliente_area) ? "General" : x.cliente_area.Trim();
+                    ws.Cells[row, 2].Value = string.IsNullOrWhiteSpace(x.tipo_empleado) ? "Permanente" : x.tipo_empleado.Trim();
+                    ws.Cells[row, 3].Value = x.codigo_empleado;
+                    ws.Cells[row, 4].Value = x.nombre;
+                    ws.Cells[row, 5].Value = 0m;
+                    ws.Cells[row, 6].Value = 0m;
+                    ws.Cells[row, 7].Value = 0m;
+                    ws.Cells[row, 8].Value = Math.Round(x.dias_aguinaldo, 2);
+                    ws.Cells[row, 9].Value = 0m;
+                    ws.Cells[row, 10].Value = 0m;
+                    ws.Cells[row, 11].Value = 0m;
+                    ws.Cells[row, 12].Value = 0m;
+                    ws.Cells[row, 13].Value = 0m;
+                    ws.Cells[row, 14].Value = 0m;
+                    ws.Cells[row, 15].Value = 0m;
+                    ws.Cells[row, 16].Value = 0m;
+                    ws.Cells[row, 17].Value = 0m;
+                    ws.Cells[row, 18].Value = 0m;
+                    ws.Cells[row, 19].Value = 0m;
+                    ws.Cells[row, 20].Value = Math.Round(x.otros_ingresos_compensatorio, 2);
+                    ws.Cells[row, 21].Value = 0m;
+                    row++;
+                }
+
+                if (row > 2)
+                {
+                    var tbl = ws.Tables.Add(ws.Cells[1, 1, row - 1, headers.Length], "TablaDesgloseAguinaldo");
+                    tbl.TableStyle = OfficeOpenXml.Table.TableStyles.Light2;
+                }
+
+                double[] widths = { 18, 16, 10, 36, 13, 15, 13, 13, 10, 10, 11, 13, 14, 12, 12, 10, 11, 11, 10, 16, 18 };
+                for (int i = 0; i < widths.Length; i++)
+                {
+                    ws.Column(i + 1).Width = widths[i];
+                }
+
+                // Hoja 2: Detalle Marcaciones (vacía con encabezados estándar de Nomina_Consolidada)
+                var wsDet = pack.Workbook.Worksheets.Add("Detalle Marcaciones");
+                string[] detHeaders = new[]
+                {
+                    "Cliente", "Empleado_ID", "Nombre", "Semana", "Fecha",
+                    "Entrada", "Salida", "Comida", "HorasDia", "Dias",
+                    "HorasExtras", "Bono", "Observacion"
+                };
+                for (int c = 0; c < detHeaders.Length; c++)
+                {
+                    wsDet.Cells[1, c + 1].Value = detHeaders[c];
+                    wsDet.Column(c + 1).Width = 15;
+                }
+
+                byte[] excelBytes = pack.GetAsByteArray();
+                string base64Data = Convert.ToBase64String(excelBytes);
+                string nombreArchivo = $"Nomina_Consolidada_Aguinaldo_{DateTime.Now:ddMMyy}.xlsx";
+
+                await JS.InvokeVoidAsync(
+                    "downloadFile",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    base64Data,
+                    nombreArchivo);
+
+                Snackbar.Add($"Plantilla {nombreArchivo} descargada ({datos.Count} colaboradores).", Severity.Success);
+            }
+            catch (Exception ex)
+            {
+                Snackbar.Add("Error al generar plantilla Días por Pagar: " + ex.Message, Severity.Error);
             }
             finally
             {

@@ -12,6 +12,7 @@ namespace Modelo.Entidades.Nomina
         public string identificacion { get; set; } = string.Empty;
         public int department_id { get; set; }
         public string cliente_area { get; set; } = string.Empty;
+        public string tipo_empleado { get; set; } = "Permanente";
         public string cargo { get; set; } = string.Empty;
         public string estructura_nombre { get; set; } = string.Empty;
         public string categoria_aguinaldo { get; set; } = "OPERATIVO"; // ADMINISTRATIVO | SUPERVISOR | OPERATIVO

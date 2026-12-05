@@ -56,8 +56,16 @@
                                 <MudCard Elevation="1" Class="pa-3 border-solid border-1 mud-border-primary rounded-lg">
                                     <MudText Typo="MudBlazor.Typo.h6" Style="font-weight: bold; line-height: 1.2;">@grupo.NombreCliente</MudText>
                                     <MudText Typo="MudBlazor.Typo.body2" Class="mt-1">Empleados: <b>@grupo.CantidadEmpleados</b></MudText>
-                                    <MudText Typo="MudBlazor.Typo.body2">Días Totales: <b>@grupo.TotalDias</b></MudText>
-                                    <MudText Typo="MudBlazor.Typo.body2">Hrs Extras: <b>@grupo.TotalHorasExtras</b></MudText>
+                                    @if (grupo.EsSoloAguinaldo)
+                                    {
+                                        <MudText Typo="MudBlazor.Typo.body2">Días Aguinaldo: <b>@grupo.TotalDiasAguinaldo.ToString("N2")</b></MudText>
+                                        <MudText Typo="MudBlazor.Typo.body2">Otros Ingresos: <b>C$ @grupo.TotalOtrosIngresos.ToString("N2")</b></MudText>
+                                    }
+                                    else
+                                    {
+                                        <MudText Typo="MudBlazor.Typo.body2">Días Totales: <b>@grupo.TotalDias</b></MudText>
+                                        <MudText Typo="MudBlazor.Typo.body2">Hrs Extras: <b>@grupo.TotalHorasExtras</b></MudText>
+                                    }
                                 </MudCard>
                             </MudItem>
                         }
