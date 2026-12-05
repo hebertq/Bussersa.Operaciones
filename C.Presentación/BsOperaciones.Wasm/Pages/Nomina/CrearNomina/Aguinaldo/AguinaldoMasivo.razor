@@ -1,10 +1,11 @@
 @using Modelo.Entidades.Nomina
 
+<div style="position: relative;">
 <MudOverlay Visible="isProcessing" DarkBackground="true" Absolute="true" ZIndex="9999">
-    <div class="d-flex flex-column align-center">
+    <MudPaper Elevation="4" Class="pa-5 d-flex flex-column align-center" Style="border-radius: 12px; background: #ffffff;">
         <MudProgressCircular Color="Color.Warning" Indeterminate="true" Size="Size.Large" />
-        <MudText Typo="Typo.h6" Color="Color.Surface" Class="mt-3">@processingText</MudText>
-    </div>
+        <MudText Typo="Typo.subtitle1" Style="color: #0f172a; font-weight: 700;" Class="mt-3">@processingText</MudText>
+    </MudPaper>
 </MudOverlay>
 
 <div class="d-flex justify-space-between align-center flex-wrap gap-2 mb-3">
@@ -212,3 +213,4 @@
         </div>
     </NoRecordsContent>
 </MudTable>
+</div>

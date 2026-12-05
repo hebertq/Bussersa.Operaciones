@@ -10,7 +10,8 @@ using MudBlazor;
 using BsOperaciones.Application.Features.Odoo.Command;
 using BsOperaciones.Application.Features.Odoo.Queries;
 using Modelo.Entidades.Nomina;
-using Utilidades.ClasesGenericas;
+using OfficeOpenXml;
+using OfficeOpenXml.Style;
 
 namespace BsOperaciones.Pages.Nomina.CrearNomina.Aguinaldo
 {
@@ -73,7 +74,7 @@ namespace BsOperaciones.Pages.Nomina.CrearNomina.Aguinaldo
         protected async Task CargarPreviaAguinaldo()
         {
             isProcessing = true;
-            processingText = "Extrayendo contratos activos, días acumulados y paquetes compensatorios...";
+            processingText = "Cargando días de aguinaldo desde contratos...";
             StateHasChanged();
 
             try
@@ -208,17 +209,108 @@ namespace BsOperaciones.Pages.Nomina.CrearNomina.Aguinaldo
         protected async Task ExportarExcelPrevia()
         {
             var datos = SeleccionadosVista.Any() ? SeleccionadosVista : ElementosFiltrados;
-            if (!datos.Any()) return;
+            if (!datos.Any())
+            {
+                Snackbar.Add("No hay registros cargados para exportar.", Severity.Warning);
+                return;
+            }
 
             isProcessing = true;
             processingText = "Generando archivo Excel de revisión...";
             StateHasChanged();
-            await Task.Delay(40);
+            await Task.Delay(30);
 
             try
             {
-                var base64 = DataExcel.CreateExcel(datos, "Previa_Aguinaldo");
-                await JS.InvokeVoidAsync("downloadFile", "application/xlsx", base64, $"Previa_Nomina_Aguinaldo_{DateTime.Now:yyyyMMdd_HHmm}.xlsx");
+                ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
+                using var pack = new ExcelPackage();
+                var ws = pack.Workbook.Worksheets.Add("Previa_Aguinaldo");
+
+                string[] headers = new[]
+                {
+                    "Código", "Colaborador", "Cédula", "Cliente / Área", "Cargo",
+                    "Categoría", "Asume Salario Completo", "Salario Base (C$)",
+                    "Compensatorio Mes (C$)", "Salario Total Mes (C$)", "Días Aguinaldo",
+                    "Aguinaldo Base i0206 (C$)", "Otros Ingresos oin (C$)",
+                    "Bonos (C$)", "Préstamos (C$)", "Otras Deducciones (C$)",
+                    "Total Neto a Pagar (C$)", "Método de Pago", "Referencia"
+                };
+
+                ws.Cells["A1:H1"].Merge = true;
+                ws.Cells["A1"].Value = $"BUSSERSA - PREVIA DE NÓMINA DE AGUINALDOS ({nombreLote})";
+                ws.Cells["A1"].Style.Font.Size = 13;
+                ws.Cells["A1"].Style.Font.Bold = true;
+
+                ws.Cells["A2:H2"].Merge = true;
+                ws.Cells["A2"].Value = $"Corte: {(fechaFin ?? DateTime.Today):dd/MM/yyyy} | Generado: {DateTime.Now:dd/MM/yyyy HH:mm}";
+                ws.Cells["A2"].Style.Font.Size = 10;
+                ws.Cells["A2"].Style.Font.Italic = true;
+
+                for (int c = 0; c < headers.Length; c++)
+                {
+                    var cell = ws.Cells[4, c + 1];
+                    cell.Value = headers[c];
+                    cell.Style.Font.Bold = true;
+                    cell.Style.Fill.PatternType = ExcelFillStyle.Solid;
+                    cell.Style.Fill.BackgroundColor.SetColor(System.Drawing.Color.FromArgb(15, 23, 42));
+                    cell.Style.Font.Color.SetColor(System.Drawing.Color.White);
+                    cell.Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+                }
+
+                int row = 5;
+                foreach (var x in datos)
+                {
+                    ws.Cells[row, 1].Value = x.codigo_empleado;
+                    ws.Cells[row, 2].Value = x.nombre;
+                    ws.Cells[row, 3].Value = x.identificacion;
+                    ws.Cells[row, 4].Value = x.cliente_area;
+                    ws.Cells[row, 5].Value = x.cargo;
+                    ws.Cells[row, 6].Value = x.categoria_aguinaldo;
+                    ws.Cells[row, 7].Value = x.asume_salario_completo ? "SÍ" : "NO";
+                    ws.Cells[row, 8].Value = x.salario_base;
+                    ws.Cells[row, 9].Value = x.compensatorio_mensual;
+                    ws.Cells[row, 10].Value = x.salario_total_mensual;
+                    ws.Cells[row, 11].Value = x.dias_aguinaldo;
+                    ws.Cells[row, 12].Value = x.monto_aguinaldo_base;
+                    ws.Cells[row, 13].Value = x.otros_ingresos_compensatorio;
+                    ws.Cells[row, 14].Value = x.bonos;
+                    ws.Cells[row, 15].Value = x.prestamos;
+                    ws.Cells[row, 16].Value = x.otras_deducciones;
+                    ws.Cells[row, 17].Value = x.total_neto;
+                    ws.Cells[row, 18].Value = x.tipo_pago;
+                    ws.Cells[row, 19].Value = x.numero_cheque;
+                    row++;
+                }
+
+                // Fila de totales
+                ws.Cells[row, 2].Value = $"TOTAL ({datos.Count} colaboradores)";
+                ws.Cells[row, 2].Style.Font.Bold = true;
+                ws.Cells[row, 8].Value = datos.Sum(x => x.salario_base);
+                ws.Cells[row, 9].Value = datos.Sum(x => x.compensatorio_mensual);
+                ws.Cells[row, 10].Value = datos.Sum(x => x.salario_total_mensual);
+                ws.Cells[row, 12].Value = datos.Sum(x => x.monto_aguinaldo_base);
+                ws.Cells[row, 13].Value = datos.Sum(x => x.otros_ingresos_compensatorio);
+                ws.Cells[row, 14].Value = datos.Sum(x => x.bonos);
+                ws.Cells[row, 15].Value = datos.Sum(x => x.prestamos);
+                ws.Cells[row, 16].Value = datos.Sum(x => x.otras_deducciones);
+                ws.Cells[row, 17].Value = datos.Sum(x => x.total_neto);
+                ws.Cells[row, 1, row, headers.Length].Style.Font.Bold = true;
+
+                ws.Cells[5, 8, row, 17].Style.Numberformat.Format = "#,##0.00";
+
+                double[] widths = { 10, 34, 18, 24, 24, 16, 14, 16, 18, 18, 14, 19, 19, 14, 14, 16, 19, 16, 16 };
+                for (int i = 0; i < widths.Length; i++)
+                {
+                    ws.Column(i + 1).Width = widths[i];
+                }
+
+                byte[] excelBytes = pack.GetAsByteArray();
+                string base64Data = Convert.ToBase64String(excelBytes);
+                await JS.InvokeVoidAsync(
+                    "downloadFile",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    base64Data,
+                    $"Previa_Nomina_Aguinaldo_{DateTime.Now:yyyyMMdd_HHmm}.xlsx");
             }
             catch (Exception ex)
             {
@@ -227,6 +319,7 @@ namespace BsOperaciones.Pages.Nomina.CrearNomina.Aguinaldo
             finally
             {
                 isProcessing = false;
+                StateHasChanged();
             }
         }
 
