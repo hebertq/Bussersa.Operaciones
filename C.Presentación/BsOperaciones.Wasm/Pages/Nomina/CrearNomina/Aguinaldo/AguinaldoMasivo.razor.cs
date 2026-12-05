@@ -26,7 +26,7 @@ namespace BsOperaciones.Pages.Nomina.CrearNomina.Aguinaldo
         protected DateTime? fechaInicio = new DateTime(DateTime.Now.Year - 1, 12, 1);
         protected DateTime? fechaFin = new DateTime(DateTime.Now.Year, 11, 30);
         protected string nombreLote = $"Aguinaldo {DateTime.Now.Year}";
-        protected string modoCompensatorio = "MES_COMPLETO_100"; // Por defecto: asume todo su salario mensual completo como aguinaldo y completa el resto en Otros Ingresos
+        protected string modoCompensatorio = "PROPORCIONAL";
         protected string filtroArea = "TODOS";
         protected string filtroCategoria = "TODOS";
         protected string textoBusqueda = string.Empty;
@@ -107,7 +107,7 @@ namespace BsOperaciones.Pages.Nomina.CrearNomina.Aguinaldo
         {
             item.monto_aguinaldo_base = Math.Round((item.salario_base / 30m) * item.dias_aguinaldo, 2);
 
-            if (!item.asume_salario_completo)
+            if (!item.asume_salario_completo || item.compensatorio_mensual <= 0m)
             {
                 if (!item.editado_manual)
                     item.otros_ingresos_compensatorio = 0m;
@@ -116,16 +116,9 @@ namespace BsOperaciones.Pages.Nomina.CrearNomina.Aguinaldo
 
             if (item.editado_manual) return;
 
-            if (modoCompensatorio == "MES_COMPLETO_100")
-            {
-                // Asume TODO su salario mensual completo (Base + Compensatorio) y pone toda la diferencia faltante en Otros Ingresos
-                item.otros_ingresos_compensatorio = Math.Max(0m, Math.Round(item.salario_total_mensual - item.monto_aguinaldo_base, 2));
-            }
-            else
-            {
-                // Proporcional a los días acumulados de aguinaldo sobre su Salario Completo
-                item.otros_ingresos_compensatorio = Math.Round((item.compensatorio_mensual / 30m) * item.dias_aguinaldo, 2);
-            }
+            // Proporcional a los días de aguinaldo acumulados sobre el Salario Total Mensual (Base + Compensatorio)
+            decimal totalProporcionalSalarioCompleto = Math.Round((item.salario_total_mensual / 30m) * item.dias_aguinaldo, 2);
+            item.otros_ingresos_compensatorio = Math.Max(0m, Math.Round(totalProporcionalSalarioCompleto - item.monto_aguinaldo_base, 2));
         }
 
         private void AplicarModoCompensatorioATodos()

@@ -33,26 +33,19 @@
 @* --- BARRA DE CONFIGURACIÓN DEL LOTE Y REGLA COMPENSATORIA --- *@
 <MudPaper Elevation="0" Class="pa-4 mb-4" Style="background-color: #f8fafc; border-radius: 12px; border: 1px solid #e2e8f0;">
     <MudGrid Spacing="2" AlignItems="AlignItems.Center">
-        <MudItem xs="12" sm="4" md="3">
+        <MudItem xs="12" sm="4" md="4">
             <MudTextField @bind-Value="nombreLote" Label="Nombre / Prefijo del Lote (Odoo)"
                           Variant="Variant.Outlined" Margin="Margin.Dense"
                           Placeholder="Ej: Aguinaldo 2026"
                           Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Label" />
         </MudItem>
-        <MudItem xs="6" sm="4" md="2">
+        <MudItem xs="6" sm="4" md="3">
             <MudDatePicker Label="Inicio Período" @bind-Date="fechaInicio" Variant="Variant.Outlined" Margin="Margin.Dense" DateFormat="dd/MM/yyyy" />
         </MudItem>
-        <MudItem xs="6" sm="4" md="2">
+        <MudItem xs="6" sm="4" md="3">
             <MudDatePicker Label="Corte Aguinaldo" Date="fechaFin" DateChanged="OnFechaCorteChanged" Variant="Variant.Outlined" Margin="Margin.Dense" DateFormat="dd/MM/yyyy" />
         </MudItem>
-        <MudItem xs="12" sm="7" md="3">
-            <MudSelect T="string" Value="modoCompensatorio" ValueChanged="OnModoCompensatorioChanged"
-                       Label="Criterio Salario Admin / Supervisores" Variant="Variant.Outlined" Margin="Margin.Dense">
-                <MudSelectItem Value="@("MES_COMPLETO_100")">Asumir 100% Salario Total Mensual (Completar en Otros Ing.)</MudSelectItem>
-                <MudSelectItem Value="@("PROPORCIONAL")">Salario Total Proporcional a Días Acumulados</MudSelectItem>
-            </MudSelect>
-        </MudItem>
-        <MudItem xs="12" sm="5" md="2">
+        <MudItem xs="12" sm="12" md="2">
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ProcesarNominaAguinaldo"
                        Disabled="@(isProcessing || !SeleccionadosParaProcesar.Any())"
                        StartIcon="@Icons.Material.Filled.PlayCircle" FullWidth="true" Style="height: 40px; font-weight: 700;">

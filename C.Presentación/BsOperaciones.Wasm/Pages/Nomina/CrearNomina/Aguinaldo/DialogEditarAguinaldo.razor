@@ -109,17 +109,14 @@
     private void RecalcularMontos()
     {
         Item.monto_aguinaldo_base = Math.Round((Item.salario_base / 30m) * Item.dias_aguinaldo, 2);
-        if (!Item.asume_salario_completo)
+        if (!Item.asume_salario_completo || Item.compensatorio_mensual <= 0m)
         {
             Item.otros_ingresos_compensatorio = 0m;
         }
-        else if (ModoCompensatorio == "MES_COMPLETO_100")
-        {
-            Item.otros_ingresos_compensatorio = Math.Max(0m, Math.Round(Item.salario_total_mensual - Item.monto_aguinaldo_base, 2));
-        }
         else
         {
-            Item.otros_ingresos_compensatorio = Math.Round((Item.compensatorio_mensual / 30m) * Item.dias_aguinaldo, 2);
+            decimal totalProp = Math.Round((Item.salario_total_mensual / 30m) * Item.dias_aguinaldo, 2);
+            Item.otros_ingresos_compensatorio = Math.Max(0m, Math.Round(totalProp - Item.monto_aguinaldo_base, 2));
         }
     }
 
