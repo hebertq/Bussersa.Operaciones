@@ -71,14 +71,18 @@
     <script>
         if ('serviceWorker' in navigator) {
             const hadController = !!navigator.serviceWorker.controller;
+            let hasUpdateInstalled = false;
             navigator.serviceWorker.register('service-worker.js', { updateViaCache: 'none' }).then(reg => {
                 console.log('Service Worker Busser Tablet registrado con éxito:', reg.scope);
+                reg.addEventListener('updatefound', () => {
+                    hasUpdateInstalled = true;
+                });
                 reg.update();
             }).catch(err => console.warn('Error al registrar Service Worker:', err));
 
             // Aplicar automáticamente la nueva versión desplegada cuando el Service Worker cambia
             navigator.serviceWorker.addEventListener('controllerchange', () => {
-                if (hadController && !window._swReloading) {
+                if ((hadController || hasUpdateInstalled) && !window._swReloading) {
                     window._swReloading = true;
                     window.location.reload();
                 }
