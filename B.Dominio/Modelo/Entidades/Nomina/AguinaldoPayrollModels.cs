@@ -17,6 +17,7 @@ namespace Modelo.Entidades.Nomina
         public string estructura_nombre { get; set; } = string.Empty;
         public string categoria_aguinaldo { get; set; } = "OPERATIVO"; // ADMINISTRATIVO | SUPERVISOR | OPERATIVO
         public bool asume_salario_completo { get; set; }
+        public bool en_subsidio { get; set; }
         public DateTime? fecha_ingreso { get; set; }
         public decimal salario_base { get; set; }
         public decimal compensatorio_mensual { get; set; }

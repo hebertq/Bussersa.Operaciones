@@ -46,6 +46,7 @@ namespace BsOperaciones.Pages.Nomina.CrearNomina.Aguinaldo
             .Where(x =>
                 filtroCategoria == "TODOS" ||
                 (filtroCategoria == "ADMIN_SUP" && x.asume_salario_completo) ||
+                (filtroCategoria == "SUBSIDIO" && x.en_subsidio) ||
                 string.Equals(x.categoria_aguinaldo, filtroCategoria, StringComparison.OrdinalIgnoreCase))
             .Where(x => string.IsNullOrWhiteSpace(textoBusqueda)
                 || x.nombre.Contains(textoBusqueda, StringComparison.OrdinalIgnoreCase)

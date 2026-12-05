@@ -73,6 +73,7 @@
                 <MudSelectItem Value="@("ADMINISTRATIVO")">Solo Administrativos</MudSelectItem>
                 <MudSelectItem Value="@("SUPERVISOR")">Solo Supervisores</MudSelectItem>
                 <MudSelectItem Value="@("OPERATIVO")">Solo Operativos</MudSelectItem>
+                <MudSelectItem Value="@("SUBSIDIO")">En Subsidio (@ListaAguinaldo.Count(x => x.en_subsidio))</MudSelectItem>
             </MudSelect>
         </MudItem>
         <MudItem xs="12" sm="4" md="3">
@@ -157,11 +158,17 @@
             <div style="font-size: 0.72rem; color: #64748b;">@context.cargo</div>
         </MudTd>
         <MudTd DataLabel="Categoría">
-            <div class="d-flex align-center gap-1">
+            <div class="d-flex align-center flex-wrap gap-1">
                 <MudChip T="string" Size="Size.Small" Variant="Variant.Filled"
                          Color="@(context.categoria_aguinaldo == "ADMINISTRATIVO" ? Color.Warning : (context.categoria_aguinaldo == "SUPERVISOR" ? Color.Info : Color.Default))">
                     @context.categoria_aguinaldo
                 </MudChip>
+                @if (context.en_subsidio)
+                {
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error">
+                        SUBSIDIO
+                    </MudChip>
+                }
                 <MudSwitch T="bool" Value="@context.asume_salario_completo"
                            ValueChanged="@((bool v) => OnToggleFilaSalarioCompleto(context, v))"
                            Color="Color.Warning" Dense="true" Title="Asumir todo su salario y completar en Otros Ingresos" />
