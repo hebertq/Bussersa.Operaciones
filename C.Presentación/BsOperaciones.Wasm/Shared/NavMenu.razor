@@ -134,13 +134,32 @@
     private List<ModuloAppItem> modulosPermitidos = new();
     private ClaimsPrincipal? user;
 
-    protected override async Task OnInitializedAsync()
+    protected override void OnInitialized()
     {
         NavigationManager.LocationChanged += OnLocationChanged;
+        AuthenticationStateProvider.AuthenticationStateChanged += OnAuthStateChanged;
+        ActualizarModuloActivo();
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
         var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
         user = authState.User;
         modulosPermitidos = ModuloNavService.ObtenerModulosPermitidos(user);
         ActualizarModuloActivo();
+    }
+
+    private async void OnAuthStateChanged(Task<AuthenticationState> task)
+    {
+        try
+        {
+            var authState = await task;
+            user = authState.User;
+            modulosPermitidos = ModuloNavService.ObtenerModulosPermitidos(user);
+            ActualizarModuloActivo();
+            await InvokeAsync(StateHasChanged);
+        }
+        catch { }
     }
 
     private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
@@ -175,5 +194,6 @@
     public void Dispose()
     {
         NavigationManager.LocationChanged -= OnLocationChanged;
+        AuthenticationStateProvider.AuthenticationStateChanged -= OnAuthStateChanged;
     }
 }

@@ -1,6 +1,9 @@
+using System;
+using System.Collections.Generic;
+using System.Security.Claims;
+using System.Threading.Tasks;
 using Blazored.LocalStorage;
 using Microsoft.AspNetCore.Components.Authorization;
-using System.Security.Claims;
 using MediatR;
 using BsOperaciones.Application.Features.Admin.Queries;
 using Modelo.Admin;
@@ -14,42 +17,89 @@ namespace BsOperaciones.Application.Extensions
         private ILocalStorageService _localStorageService { get; }
         private readonly IMediator _Mediator;
         private readonly IUserInfo _Iuser;
-        public CustomAuthenticationStateProvider(ILocalStorageService localStorageService,
-            IMediator mediator, IUserInfo Iuser)
+
+        private string? _cachedToken;
+        private AuthenticationState? _cachedState;
+        private DateTime _cachedAtUtc = DateTime.MinValue;
+        private Task<AuthenticationState>? _inflightAuthTask;
+
+        public CustomAuthenticationStateProvider(
+            ILocalStorageService localStorageService,
+            IMediator mediator,
+            IUserInfo Iuser)
         {
             _localStorageService = localStorageService;
             _Mediator = mediator;
-            _Iuser    = Iuser;
+            _Iuser = Iuser;
         }
 
-        public override async Task<AuthenticationState> GetAuthenticationStateAsync()
+        public override Task<AuthenticationState> GetAuthenticationStateAsync()
         {
-            var accessToken = await _localStorageService.GetItemAsync<string>("accessToken");
-            ClaimsIdentity identity;
-
-            if (accessToken != null && accessToken != string.Empty)
+            if (_inflightAuthTask != null && !_inflightAuthTask.IsCompleted)
             {
-                RefreshRequest model = new RefreshRequest() { AccessToken = accessToken };
+                return _inflightAuthTask;
+            }
+
+            _inflightAuthTask = ResolveAuthenticationStateInternalAsync();
+            return _inflightAuthTask;
+        }
+
+        private async Task<AuthenticationState> ResolveAuthenticationStateInternalAsync()
+        {
+            try
+            {
+                var accessToken = await _localStorageService.GetItemAsync<string>("accessToken");
+
+                if (string.IsNullOrWhiteSpace(accessToken))
+                {
+                    _cachedToken = null;
+                    _cachedState = null;
+                    _Iuser.SetUserInfo(new User());
+                    _Iuser.SetMenu(0);
+                    _Iuser.SetPermisos(new Menus());
+                    return new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity()));
+                }
+
+                // Reutilizar estado autenticado reciente (evita 20+ llamadas HTTP simultáneas por cada AuthorizeView)
+                if (_cachedState != null
+                    && string.Equals(_cachedToken, accessToken, StringComparison.Ordinal)
+                    && _cachedState.User?.Identity?.IsAuthenticated == true
+                    && (DateTime.UtcNow - _cachedAtUtc).TotalSeconds < 60)
+                {
+                    return _cachedState;
+                }
+
+                RefreshRequest model = new RefreshRequest { AccessToken = accessToken };
                 var response = await _Mediator.Send(new GetUserByAccessTokenQuery(model));
-                if (!response.Respuesta.ExisteError)
+
+                if (!response.Respuesta.ExisteError && response.Model != null)
                 {
                     _Iuser.SetUserInfo(response.Model);
-                    identity = GetClaimsIdentity(response.Model);
+                    var identity = GetClaimsIdentity(response.Model);
+                    var state = new AuthenticationState(new ClaimsPrincipal(identity));
+                    _cachedToken = accessToken;
+                    _cachedState = state;
+                    _cachedAtUtc = DateTime.UtcNow;
+                    return state;
                 }
-                else
-                    identity = new ClaimsIdentity();
+
+                // Si hubo hipo momentáneo de red pero ya existía sesión válida en memoria para el mismo token, conservarla
+                if (_cachedState != null
+                    && string.Equals(_cachedToken, accessToken, StringComparison.Ordinal)
+                    && _cachedState.User?.Identity?.IsAuthenticated == true
+                    && !(response.Respuesta?.MensajeError?.Contains("401", StringComparison.OrdinalIgnoreCase) ?? false))
+                {
+                    return _cachedState;
+                }
+
+                _cachedToken = null;
+                _cachedState = null;
+                return new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity()));
             }
-            else
+            finally
             {
-                identity = new ClaimsIdentity();
-                _Iuser.SetUserInfo(new User());
-                _Iuser.SetMenu(0);
-                _Iuser.SetPermisos(new Menus());
+                _inflightAuthTask = null;
             }
-
-            var claimsPrincipal = new ClaimsPrincipal(identity);
-
-            return await Task.FromResult(new AuthenticationState(claimsPrincipal));
         }
 
         public async Task MarkUserAsAuthenticated(UserWithToken user)
@@ -57,11 +107,16 @@ namespace BsOperaciones.Application.Extensions
             await _localStorageService.SetItemAsync("accessToken", user.AccessToken);
             await _localStorageService.SetItemAsync("refreshToken", user.RefreshToken);
 
+            _Iuser.SetUserInfo(user);
             var identity = GetClaimsIdentity(user);
-
             var claimsPrincipal = new ClaimsPrincipal(identity);
+            var state = new AuthenticationState(claimsPrincipal);
 
-            NotifyAuthenticationStateChanged(Task.FromResult(new AuthenticationState(claimsPrincipal)));
+            _cachedToken = user.AccessToken;
+            _cachedState = state;
+            _cachedAtUtc = DateTime.UtcNow;
+
+            NotifyAuthenticationStateChanged(Task.FromResult(state));
         }
 
         public async Task MarkUserAsLoggedOut()
@@ -69,8 +124,11 @@ namespace BsOperaciones.Application.Extensions
             await _localStorageService.RemoveItemAsync("refreshToken");
             await _localStorageService.RemoveItemAsync("accessToken");
 
-            var identity = new ClaimsIdentity();
+            _cachedToken = null;
+            _cachedState = null;
+            _cachedAtUtc = DateTime.MinValue;
 
+            var identity = new ClaimsIdentity();
             var user = new ClaimsPrincipal(identity);
 
             NotifyAuthenticationStateChanged(Task.FromResult(new AuthenticationState(user)));
@@ -99,7 +157,7 @@ namespace BsOperaciones.Application.Extensions
                             _ => "Colaborador"
                         });
 
-                var claims = new System.Collections.Generic.List<Claim>
+                var claims = new List<Claim>
                 {
                     new Claim(ClaimTypes.Name, userNameOrEmail),
                     new Claim(ClaimTypes.Role, roleLabel),
@@ -119,5 +177,3 @@ namespace BsOperaciones.Application.Extensions
         }
     }
 }
-
-
