@@ -454,7 +454,7 @@ namespace BsOperaciones.Pages.Operaciones.ConsultaFacturacion
             {
                 Id = 0,
                 OperacionId = modalOperacionId,
-                NombreRegla = esWalmartOLasCondes ? "Domingo Siempre Extra (Sin 48h)" : "",
+                NombreRegla = esWalmartOLasCondes ? "Horario 07:00-17:30 (Máx. 8h Ord. / Resto Extra)" : "",
                 CargoPatron = esWalmartOLasCondes ? "*" : "",
                 TipoRegla = esWalmartOLasCondes ? "DOMINGO_SIEMPRE_EXTRA" : "MONTACARGA_12H",
                 HorasNormales = esWalmartOLasCondes ? 8.00m : 12.00m,

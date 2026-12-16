@@ -40,6 +40,17 @@
         transform: translateY(-2px);
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
     }
+    .mud-table-root .mud-table-body .mud-table-row.fila-cancelada,
+    .mud-table-root .mud-table-body .mud-table-row.fila-cancelada:nth-of-type(odd),
+    .mud-table-root .mud-table-body .mud-table-row.fila-cancelada:nth-of-type(even) {
+        background-color: #fef2f2 !important;
+    }
+    .mud-table-root .mud-table-body .mud-table-row.fila-cancelada:hover {
+        background-color: #fee2e2 !important;
+    }
+    .mud-table-root .mud-table-body .mud-table-row.fila-cancelada td {
+        color: #991b1b !important;
+    }
 </style>
 
 <div class="page-container">
@@ -193,6 +204,7 @@
                     <MudSelectItem Value="@("SinProforma")">Sin Proforma</MudSelectItem>
                     <MudSelectItem Value="@("ConProforma")">Con Proforma</MudSelectItem>
                     <MudSelectItem Value="@("Facturada")">Facturadas</MudSelectItem>
+                    <MudSelectItem Value="@("Cancelada")">Cancelado / Anuladas</MudSelectItem>
                 </MudSelect>
             </MudItem>
 
@@ -286,6 +298,7 @@
 
     <!-- Tabla de Resultados -->
     <MudTable T="ProduccionDiariaDto" Items="@ProduccionFiltrada" MultiSelection="true" SelectedItems="selectedItems" SelectedItemsChanged="OnSelectedItemsChanged"
+              RowClassFunc="@ObtenerClaseFila" RowStyleFunc="@ObtenerEstiloFila"
               Hover="true" Striped="true" Bordered="true" Dense="true" Class="panel-card" Loading="@estaCargando" LoadingProgressColor="Color.Info">
         <HeaderContent>
             <MudTh>Fecha</MudTh>
@@ -329,27 +342,31 @@
                 </div>
             </MudTd>
             <MudTd DataLabel="SKU / Servicio / Producto">
-                <div class="font-bold">@context.servicio_codigo</div>
-                <div class="text-secondary" style="font-size: 0.8rem; max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                <div class="font-bold" style="@(context.cancelada ? "text-decoration: line-through;" : "")">@context.servicio_codigo</div>
+                <div class="text-secondary" style="font-size: 0.8rem; max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; @(context.cancelada ? "text-decoration: line-through; color: #b91c1c !important;" : "")">
                     @(!string.IsNullOrWhiteSpace(context.asignado_a) ? context.asignado_a : (string.IsNullOrWhiteSpace(context.nombre_producto) ? context.servicio_descripcion : context.nombre_producto))
                 </div>
                 @if (!string.IsNullOrWhiteSpace(context.asignado_a) && !string.IsNullOrWhiteSpace(context.nombre_producto) && context.asignado_a != context.nombre_producto)
                 {
-                    <div class="text-muted" style="font-size: 0.72rem; font-style: italic;">@context.nombre_producto</div>
+                    <div class="text-muted" style="font-size: 0.72rem; font-style: italic; @(context.cancelada ? "text-decoration: line-through;" : "")">@context.nombre_producto</div>
                 }
             </MudTd>
             <MudTd DataLabel="Peso / Cantidad">
                 @if (context.peso > 0)
                 {
-                    <div>@context.peso.ToString("N2") kg</div>
+                    <div style="@(context.cancelada ? "text-decoration: line-through;" : "")">@context.peso.ToString("N2") kg</div>
                 }
-                <div>@context.cantidad_producto.ToString("N0") uds</div>
+                <div style="@(context.cancelada ? "text-decoration: line-through;" : "")">@context.cantidad_producto.ToString("N0") uds</div>
             </MudTd>
-            <MudTd DataLabel="Tarifa / Costo">C$ @context.costo_producto.ToString("N2")</MudTd>
+            <MudTd DataLabel="Tarifa / Costo">
+                <span style="@(context.cancelada ? "text-decoration: line-through;" : "")">C$ @context.costo_producto.ToString("N2")</span>
+            </MudTd>
             <MudTd DataLabel="Nº Proforma" Style="text-align: center;">
                 @if (!string.IsNullOrEmpty(context.no_proforma))
                 {
-                    <MudChip T="string" Color="Color.Info" Size="Size.Small" Variant="Variant.Filled" Style="font-weight: bold; font-size: 11px;">@context.no_proforma</MudChip>
+                    <MudChip T="string" Color="@(context.cancelada ? Color.Error : Color.Info)" Size="Size.Small"
+                             Variant="@(context.cancelada ? Variant.Outlined : Variant.Filled)"
+                             Style="@($"font-weight: bold; font-size: 11px; {(context.cancelada ? "text-decoration: line-through;" : "")}")">@context.no_proforma</MudChip>
                 }
                 else
                 {
@@ -357,7 +374,17 @@
                 }
             </MudTd>
             <MudTd DataLabel="Estado" Style="text-align: center;">
-                @if (context.facturada || !string.IsNullOrEmpty(context.no_factura))
+                @if (context.cancelada)
+                {
+                    <MudTooltip Text="@($"Anulada en Odoo {(string.IsNullOrEmpty(context.no_factura) ? context.no_proforma : $"Factura {context.no_factura}")}")">
+                        <MudChip T="string" Color="Color.Error" Size="Size.Small" Variant="Variant.Filled" Icon="@Icons.Material.Filled.Cancel" Style="font-size: 10px; font-weight: bold;">CANCELADO</MudChip>
+                    </MudTooltip>
+                    @if (!string.IsNullOrEmpty(context.no_factura))
+                    {
+                        <div style="font-size: 10px; color: #b91c1c; font-weight: 600;">Fact. @context.no_factura anulada</div>
+                    }
+                }
+                else if (context.facturada || !string.IsNullOrEmpty(context.no_factura))
                 {
                     <MudTooltip Text="@($"Factura: {context.no_factura}")">
                         <MudChip T="string" Color="Color.Success" Size="Size.Small" Variant="Variant.Filled" Style="font-size: 10px; font-weight: bold;">FACTURADO</MudChip>

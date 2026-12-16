@@ -67,8 +67,8 @@ namespace BsOperaciones.Pages.Operaciones.ProduccionDiaria
             }
         }
 
-        protected decimal TotalCantidadFiltrada => ProduccionFiltrada.Sum(x => x.cantidad_producto);
-        protected decimal TotalMontoFiltrado => ProduccionFiltrada.Sum(x => x.cantidad_producto * x.costo_producto);
+        protected decimal TotalCantidadFiltrada => ProduccionFiltrada.Where(x => !x.cancelada || filtroEstado == "Cancelada").Sum(x => x.cantidad_producto);
+        protected decimal TotalMontoFiltrado => ProduccionFiltrada.Where(x => !x.cancelada || filtroEstado == "Cancelada").Sum(x => x.cantidad_producto * x.costo_producto);
 
         protected string GetMultiSelectionText(List<string> selectedValues)
         {
@@ -195,6 +195,7 @@ namespace BsOperaciones.Pages.Operaciones.ProduccionDiaria
                     // A partir del 9 de noviembre de 2026, en la pantalla de Producción Diaria SOLO deben aparecer registros sellados
                     var fechaCorteSellado = new DateTime(2026, 11, 9);
                     rawList = rawList.Where(x =>
+                        x.cancelada ||
                         x.fecha_inicio == null ||
                         x.fecha_inicio.Value.Date < fechaCorteSellado ||
                         !string.IsNullOrWhiteSpace(x.no_lote) ||
@@ -206,11 +207,11 @@ namespace BsOperaciones.Pages.Operaciones.ProduccionDiaria
                     // Filtros específicos adicionales en memoria si se seleccionó Selladas o Pendientes
                     if (filtroEstado == "Selladas")
                     {
-                        rawList = rawList.Where(x => !string.IsNullOrWhiteSpace(x.no_lote) && string.IsNullOrWhiteSpace(x.no_proforma) && string.IsNullOrWhiteSpace(x.no_factura) && !x.facturada).ToList();
+                        rawList = rawList.Where(x => !x.cancelada && !string.IsNullOrWhiteSpace(x.no_lote) && string.IsNullOrWhiteSpace(x.no_proforma) && string.IsNullOrWhiteSpace(x.no_factura) && !x.facturada).ToList();
                     }
                     else if (filtroEstado == "Pendientes")
                     {
-                        rawList = rawList.Where(x => string.IsNullOrWhiteSpace(x.no_lote) && string.IsNullOrWhiteSpace(x.no_proforma) && string.IsNullOrWhiteSpace(x.no_factura) && !x.facturada).ToList();
+                        rawList = rawList.Where(x => !x.cancelada && string.IsNullOrWhiteSpace(x.no_lote) && string.IsNullOrWhiteSpace(x.no_proforma) && string.IsNullOrWhiteSpace(x.no_factura) && !x.facturada).ToList();
                     }
 
                     if (targetOpIds.Any())
@@ -265,6 +266,18 @@ namespace BsOperaciones.Pages.Operaciones.ProduccionDiaria
                 produccionDiariaList = new();
                 StateHasChanged();
             }
+        }
+
+        protected string ObtenerClaseFila(ProduccionDiariaDto item, int rowNumber)
+        {
+            return item != null && item.cancelada ? "fila-cancelada" : string.Empty;
+        }
+
+        protected string ObtenerEstiloFila(ProduccionDiariaDto item, int rowNumber)
+        {
+            if (item != null && item.cancelada)
+                return "background-color: #fef2f2; border-left: 5px solid #dc2626;";
+            return string.Empty;
         }
 
         protected async Task OnEstadoFilterChanged(string newEstado)
@@ -977,7 +990,7 @@ namespace BsOperaciones.Pages.Operaciones.ProduccionDiaria
 
         protected async Task ExportarExcelAnalisis()
         {
-            var datosAExportar = ProduccionFiltrada.ToList();
+            var datosAExportar = ProduccionFiltrada.Where(x => !x.cancelada || filtroEstado == "Cancelada").ToList();
             if (!datosAExportar.Any())
             {
                 _snackbar.Add("No hay datos cargados para exportar con los filtros seleccionados.", Severity.Warning);

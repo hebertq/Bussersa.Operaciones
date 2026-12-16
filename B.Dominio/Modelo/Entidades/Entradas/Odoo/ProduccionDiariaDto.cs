@@ -24,6 +24,7 @@ namespace Modelo.Entidades.Entradas.Odoo
         public string? servicio_descripcion { get; set; }
         public string? asignado_a { get; set; }
         public bool facturada { get; set; }
+        public bool cancelada { get; set; }
         public string? no_proforma { get; set; }
         public string? no_factura { get; set; }
         public DateTime fecha_registro { get; set; }

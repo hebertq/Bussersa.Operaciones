@@ -455,7 +455,7 @@ namespace BsOperaciones.Pages.Operaciones.ActividadesProduccion
                 // REGLA: Nunca mostrar lo que ya está facturado o con proforma de presupuesto
                 var soloActividades = raw
                     .Where(a => ProduccionDiariaDto.EsActividadDeProduccion(a))
-                    .Where(a => string.IsNullOrWhiteSpace(a.no_factura) && string.IsNullOrWhiteSpace(a.no_proforma) && !a.facturada)
+                    .Where(a => !a.cancelada && string.IsNullOrWhiteSpace(a.no_factura) && string.IsNullOrWhiteSpace(a.no_proforma) && !a.facturada)
                     .ToList();
 
                 if (soloPendientes)
