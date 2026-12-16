@@ -569,7 +569,7 @@
                     // Valores de la Nómina Mensual
                     item.SalarioBasicoNomina = nomMatch.sal_basico;
                     item.SalarioCotizableNomina = nomMatch.reporte_inss;
-                    item.InssRetenidoNomina = nomMatch.reporte_inss_real > 0 ? nomMatch.reporte_inss_real : nomMatch.deduc_inss;
+                    item.InssRetenidoNomina = nomMatch.reporte_inss > 0 ? Math.Round(nomMatch.reporte_inss * 0.07m, 2) : nomMatch.deduc_inss;
                     item.InssPatronalNomina = Math.Round(nomMatch.reporte_inss * 0.225m, 2);
 
                     decimal difSalario = Math.Abs(inss.SalarioCotizado - nomMatch.reporte_inss);
@@ -611,7 +611,7 @@
                         ced = empInfo.NoCedula;
                     }
 
-                    decimal inssLab = nom.reporte_inss_real > 0 ? nom.reporte_inss_real : nom.deduc_inss;
+                    decimal inssLab = nom.reporte_inss > 0 ? Math.Round(nom.reporte_inss * 0.07m, 2) : nom.deduc_inss;
                     decimal inssPat = Math.Round(nom.reporte_inss * 0.225m, 2);
 
                     conciliacionList.Add(new ItemConciliacionInss
