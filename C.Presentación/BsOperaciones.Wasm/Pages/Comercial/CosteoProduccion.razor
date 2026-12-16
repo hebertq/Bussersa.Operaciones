@@ -149,10 +149,10 @@
                                         <MudText Typo="Typo.caption" Class="text-muted">Parámetros generales de cuadrilla, turno y márgenes.</MudText>
                                     </div>
                                 </div>
-                                @if (selectedPersonnelQuote != null)
+                                @if (HasSelectedPersonnel)
                                 {
                                     <MudChip T="string" Color="@GetShiftColor(CurrentTurnoNombre)" Size="Size.Small" Variant="Variant.Filled">
-                                        @GetShiftIcon(CurrentTurnoNombre) @CurrentTurnoNombre (@CurrentHorasTurnoTexto h) • @cantidadTrabajadores pers.
+                                        @GetShiftIcon(CurrentTurnoNombre) @CurrentTurnoNombre (@CurrentHorasTurnoTexto h) • @(cantidadTrabajadores * SelectedPersonnelQuotes.Count) pers.
                                     </MudChip>
                                 }
                             </div>
@@ -174,13 +174,26 @@
                             @if (!string.IsNullOrWhiteSpace(selectedFilterEmpresa))
                             {
                                 var shiftsForClient = personnelQuotes.Where(x => x.ClienteNombre == selectedFilterEmpresa).OrderBy(x => x.PersonalDetalle?.Turno).ToList();
-                                <MudText Typo="Typo.caption" Class="font-bold d-block mt-3 mb-2" Color="Color.Success">
-                                    TURNO SELECCIONADO (@shiftsForClient.Count disponible@(shiftsForClient.Count == 1 ? "" : "s")):
-                                </MudText>
+                                <div class="d-flex align-center justify-space-between flex-wrap gap-1 mt-3 mb-2">
+                                    <MudText Typo="Typo.caption" Class="font-bold" Color="Color.Success">
+                                        TURNO SELECCIONADO (@shiftsForClient.Count disponible@(shiftsForClient.Count == 1 ? "" : "s")@(SelectedPersonnelQuotes.Count > 1 ? $" • {SelectedPersonnelQuotes.Count} consolidados" : "")):
+                                    </MudText>
+                                    @if (shiftsForClient.Count > 1)
+                                    {
+                                        bool allSelected = shiftsForClient.All(s => selectedPersonnelQuoteIds.Contains(s.Id));
+                                        <MudChip T="string" Size="Size.Small"
+                                                 Color="@(allSelected ? Color.Warning : Color.Default)"
+                                                 Variant="@(allSelected ? Variant.Filled : Variant.Outlined)"
+                                                 OnClick="OnSelectAllCompanyShifts"
+                                                 Style="cursor: pointer;">
+                                            @(allSelected ? "✓ 2 Turnos Consolidados" : $"Consolidar {shiftsForClient.Count} Turnos (Prom.)")
+                                        </MudChip>
+                                    }
+                                </div>
                                 <div class="shift-cards-stack mb-3">
                                     @foreach (var q in shiftsForClient)
                                     {
-                                        bool isSel = selectedPersonnelQuoteId == q.Id;
+                                        bool isSel = selectedPersonnelQuoteIds.Contains(q.Id);
                                         string shiftName = q.PersonalDetalle?.Turno ?? "Estándar";
                                         bool isNight = IsNightShift(shiftName);
                                         string hrsTxt = q.PersonalDetalle != null && q.PersonalDetalle.HorasTurno > 0m
@@ -197,12 +210,14 @@
                                             <!-- Sección 1: Nombre del Turno y Costo Diario por Persona -->
                                             <div class="shift-card-sec-top">
                                                 <div class="shift-card-title">
+                                                    @if (shiftsForClient.Count > 1)
+                                                    {
+                                                        <span @onclick:stopPropagation="true" @onclick="@(() => OnTogglePersonnelQuote(q.Id))" title="Marcar/desmarcar para consolidar múltiples turnos" style="display:inline-flex; align-items:center;">
+                                                            <MudIcon Icon="@(isSel ? Icons.Material.Filled.CheckBox : Icons.Material.Filled.CheckBoxOutlineBlank)" Color="@GetShiftColor(shiftName)" Size="Size.Small" />
+                                                        </span>
+                                                    }
                                                     <span>@GetShiftIcon(shiftName)</span>
                                                     <span>@shiftName (@(hrsTxt)h)</span>
-                                                    @if (isSel)
-                                                    {
-                                                        <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="@GetShiftColor(shiftName)" Size="Size.Small" />
-                                                    }
                                                 </div>
                                                 <div class="shift-card-day-pill">
                                                     C$ @costoDia.ToString("N2") / pers. / turno
@@ -256,7 +271,7 @@
                                 </MudItem>
                             </MudGrid>
 
-                            @if (selectedPersonnelQuoteId == null)
+                            @if (!HasSelectedPersonnel)
                             {
                                 <MudGrid Spacing="2" Class="mt-1">
                                     <MudItem XS="12">
@@ -264,27 +279,26 @@
                                     </MudItem>
                                 </MudGrid>
                             }
-                            else if (selectedPersonnelQuote != null)
+                            else
                             {
-                                var pd = selectedPersonnelQuote.PersonalDetalle;
-                                decimal salLey = (pd?.SalarioBase ?? 0m) * (1m + (pd?.PrestacionesFactor ?? 0.545m));
-                                decimal viatMes = pd?.ViaticosTotales ?? 0m;
-                                decimal eppSup = (pd?.EppTotales ?? 0m) + (pd?.Supervision ?? 0m) + (pd?.Cargos ?? 0m) + (pd?.Seguros ?? 0m) + (pd?.GastosOperativos ?? 0m);
+                                decimal salLey = SelectedPersonnelQuotes.Average(q => (q.PersonalDetalle?.SalarioBase ?? 0m) * (1m + (q.PersonalDetalle?.PrestacionesFactor ?? 0.545m)));
+                                decimal viatMes = SelectedPersonnelQuotes.Average(q => q.PersonalDetalle?.ViaticosTotales ?? 0m);
+                                decimal eppSup = SelectedPersonnelQuotes.Average(q => (q.PersonalDetalle?.EppTotales ?? 0m) + (q.PersonalDetalle?.Supervision ?? 0m) + (q.PersonalDetalle?.Cargos ?? 0m) + (q.PersonalDetalle?.Seguros ?? 0m) + (q.PersonalDetalle?.GastosOperativos ?? 0m));
                                 <div class="crew-kpi-strip mt-3">
                                     <div class="crew-kpi-box">
-                                        <div style="font-size: 0.68rem; color: #607d8b; text-transform: uppercase;">Salario + Ley</div>
+                                        <div style="font-size: 0.68rem; color: #607d8b; text-transform: uppercase;">Salario + Ley@(IsConsolidatedMultiShift ? " (Prom.)" : "")</div>
                                         <div style="font-weight: 800; font-size: 0.88rem;">C$ @salLey.ToString("N2")</div>
                                     </div>
                                     <div class="crew-kpi-box @(viatMes > 0 ? "viaticos-highlight" : "")">
-                                        <div style="font-size: 0.68rem; color: #607d8b; text-transform: uppercase;">Transporte / Viáticos</div>
+                                        <div style="font-size: 0.68rem; color: #607d8b; text-transform: uppercase;">Transporte / Viáticos@(IsConsolidatedMultiShift ? " (Prom.)" : "")</div>
                                         <div style="font-weight: 800; font-size: 0.88rem; color: @(viatMes > 0 ? "#e65100" : "inherit");">C$ @viatMes.ToString("N2")</div>
                                     </div>
                                     <div class="crew-kpi-box">
-                                        <div style="font-size: 0.68rem; color: #607d8b; text-transform: uppercase;">EPP + Supervisión</div>
+                                        <div style="font-size: 0.68rem; color: #607d8b; text-transform: uppercase;">EPP + Supervisión@(IsConsolidatedMultiShift ? " (Prom.)" : "")</div>
                                         <div style="font-weight: 800; font-size: 0.88rem;">C$ @eppSup.ToString("N2")</div>
                                     </div>
                                     <div class="crew-kpi-box total-highlight">
-                                        <div style="font-size: 0.68rem; color: #0d47a1; text-transform: uppercase;">Cuadrilla (@cantidadTrabajadores pers./mes)</div>
+                                        <div style="font-size: 0.68rem; color: #0d47a1; text-transform: uppercase;">Cuadrilla (@(cantidadTrabajadores * SelectedPersonnelQuotes.Count) pers./mes)</div>
                                         <div style="font-weight: 800; font-size: 0.88rem; color: #0d47a1;">C$ @CalculatedCostoMensualCuadrilla.ToString("N2")</div>
                                     </div>
                                 </div>

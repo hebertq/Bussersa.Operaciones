@@ -53,7 +53,21 @@ namespace BsOperaciones.Pages.Comercial
 
         private Guid? selectedPersonnelQuoteId;
         private Cotizacion? selectedPersonnelQuote;
+        private HashSet<Guid> selectedPersonnelQuoteIds = new HashSet<Guid>();
         private string selectedFilterEmpresa = "";
+
+        private List<Cotizacion> SelectedPersonnelQuotes => personnelQuotes
+            .Where(x => selectedPersonnelQuoteIds.Contains(x.Id) || (!selectedPersonnelQuoteIds.Any() && selectedPersonnelQuoteId == x.Id))
+            .OrderBy(x => x.PersonalDetalle?.Turno)
+            .ToList();
+
+        private bool HasSelectedPersonnel => SelectedPersonnelQuotes.Any();
+
+        private bool IsConsolidatedMultiShift => SelectedPersonnelQuotes.Count > 1;
+
+        private decimal EffectivePersonnelCmt => HasSelectedPersonnel
+            ? Math.Round(SelectedPersonnelQuotes.Average(q => q.CostoTotal), 2)
+            : 0m;
         private List<string> importedProducts = new List<string>();
         private int currentProductIndex = -1;
 
@@ -103,12 +117,41 @@ namespace BsOperaciones.Pages.Comercial
             => machineryList.Where(x => IsBodegaConcept(x.TipoConcepto)).ToList();
 
         // Turno activo y horas del turno (Diurno: 8h, Mixto: 7.5h, Nocturno: 7h)
-        private string CurrentTurnoNombre => selectedPersonnelQuote?.PersonalDetalle?.Turno
-            ?? (string.IsNullOrWhiteSpace(manualTurno) ? "Diurno" : manualTurno);
+        private string CurrentTurnoNombre
+        {
+            get
+            {
+                var sel = SelectedPersonnelQuotes;
+                if (sel.Count > 1)
+                {
+                    var names = sel.Select(q => q.PersonalDetalle?.Turno)
+                                   .Where(t => !string.IsNullOrWhiteSpace(t))
+                                   .Distinct(StringComparer.OrdinalIgnoreCase)
+                                   .ToList();
+                    return names.Any()
+                        ? $"Mixto ({sel.Count} Turnos: {string.Join(" + ", names)})"
+                        : $"Mixto ({sel.Count} Turnos Consolidado)";
+                }
+                return selectedPersonnelQuote?.PersonalDetalle?.Turno
+                    ?? (string.IsNullOrWhiteSpace(manualTurno) ? "Diurno" : manualTurno);
+            }
+        }
 
-        private decimal CurrentHorasTurno => (selectedPersonnelQuote?.PersonalDetalle?.HorasTurno ?? 0m) > 0m
-            ? selectedPersonnelQuote!.PersonalDetalle.HorasTurno
-            : CotizacionPersonalDetalle.GetDefaultHorasPorTurno(CurrentTurnoNombre);
+        private decimal CurrentHorasTurno
+        {
+            get
+            {
+                var sel = SelectedPersonnelQuotes;
+                if (sel.Any())
+                {
+                    return Math.Round(sel.Average(q =>
+                        (q.PersonalDetalle?.HorasTurno ?? 0m) > 0m
+                            ? q.PersonalDetalle!.HorasTurno
+                            : CotizacionPersonalDetalle.GetDefaultHorasPorTurno(q.PersonalDetalle?.Turno)), 2);
+                }
+                return CotizacionPersonalDetalle.GetDefaultHorasPorTurno(CurrentTurnoNombre);
+            }
+        }
 
         private string CurrentHorasTurnoTexto => CurrentHorasTurno % 1m == 0m
             ? ((int)CurrentHorasTurno).ToString()
@@ -194,17 +237,17 @@ namespace BsOperaciones.Pages.Comercial
         // Costos de Personal y Cuadrilla por Turno
         private decimal EffectiveDiasMes => diasOperativosMes > 0m ? diasOperativosMes : 26m;
 
-        private decimal CalculatedCostoDiarioPersona => selectedPersonnelQuote != null
-            ? (selectedPersonnelQuote.CostoTotal / EffectiveDiasMes)
+        private decimal CalculatedCostoDiarioPersona => HasSelectedPersonnel
+            ? (EffectivePersonnelCmt / EffectiveDiasMes)
             : 0m;
 
         private decimal CalculatedCostoTurnoCuadrilla => CalculatedCostoDiarioPersona * Math.Max(1, cantidadTrabajadores);
 
-        private decimal CalculatedCostoMensualCuadrilla => selectedPersonnelQuote != null
-            ? (selectedPersonnelQuote.CostoTotal * Math.Max(1, cantidadTrabajadores))
+        private decimal CalculatedCostoMensualCuadrilla => HasSelectedPersonnel
+            ? (EffectivePersonnelCmt * Math.Max(1, cantidadTrabajadores) * SelectedPersonnelQuotes.Count)
             : 0m;
 
-        private decimal CalculatedManoObraUnitaria => selectedPersonnelQuoteId.HasValue
+        private decimal CalculatedManoObraUnitaria => HasSelectedPersonnel
             ? ((produccionDiaria > 0) ? (CalculatedCostoTurnoCuadrilla / (decimal)produccionDiaria) : 0m)
             : manoObraUnitaria;
 
@@ -361,6 +404,10 @@ namespace BsOperaciones.Pages.Comercial
                 if (selectedPersonnelQuoteId.HasValue)
                 {
                     selectedPersonnelQuote = personnelQuotes.FirstOrDefault(x => x.Id == selectedPersonnelQuoteId.Value);
+                    if (selectedPersonnelQuote != null && !selectedPersonnelQuoteIds.Any())
+                    {
+                        selectedPersonnelQuoteIds.Add(selectedPersonnelQuote.Id);
+                    }
                 }
             }
             SyncTarifaIfAuto();
@@ -411,9 +458,9 @@ namespace BsOperaciones.Pages.Comercial
                 item.MermaPorcentaje = mermaPorcentaje;
                 item.UtilidadPorcentaje = utilidadPorcentaje;
 
-                if (selectedPersonnelQuote != null)
+                if (HasSelectedPersonnel)
                 {
-                    decimal costoTurnoCuadrilla = (selectedPersonnelQuote.CostoTotal / diasBase) * workers;
+                    decimal costoTurnoCuadrilla = (EffectivePersonnelCmt / diasBase) * workers;
                     item.ManoObraUnitaria = item.ProduccionDiaria > 0 ? Math.Round(costoTurnoCuadrilla / item.ProduccionDiaria, 4) : 0m;
                 }
                 else
@@ -500,6 +547,7 @@ namespace BsOperaciones.Pages.Comercial
             }
             else
             {
+                selectedPersonnelQuoteIds.Clear();
                 selectedPersonnelQuoteId = null;
                 selectedPersonnelQuote = null;
                 SyncTarifaIfAuto();
@@ -509,30 +557,63 @@ namespace BsOperaciones.Pages.Comercial
 
         private void OnPersonnelQuoteChanged(Guid? id)
         {
-            selectedPersonnelQuoteId = id;
+            selectedPersonnelQuoteIds.Clear();
             if (id.HasValue)
             {
-                selectedPersonnelQuote = personnelQuotes.FirstOrDefault(x => x.Id == id.Value);
-                if (selectedPersonnelQuote != null)
+                selectedPersonnelQuoteIds.Add(id.Value);
+            }
+            ApplyPersonnelSelectionChanged();
+        }
+
+        private void OnTogglePersonnelQuote(Guid id)
+        {
+            if (selectedPersonnelQuoteIds.Contains(id))
+            {
+                if (selectedPersonnelQuoteIds.Count > 1)
                 {
-                    decimal hrs = (selectedPersonnelQuote.PersonalDetalle?.HorasTurno ?? 0m) > 0m
-                        ? selectedPersonnelQuote.PersonalDetalle!.HorasTurno
-                        : CotizacionPersonalDetalle.GetDefaultHorasPorTurno(selectedPersonnelQuote.PersonalDetalle?.Turno);
-                    if (hrs == 12m && diasOperativosMes == 26m)
-                    {
-                        diasOperativosMes = 16m;
-                        turnosAsignadosMes = 16m;
-                    }
-                    else if (hrs <= 8m && diasOperativosMes == 16m)
-                    {
-                        diasOperativosMes = 26m;
-                        turnosAsignadosMes = 26m;
-                    }
+                    selectedPersonnelQuoteIds.Remove(id);
                 }
             }
             else
             {
-                selectedPersonnelQuote = null;
+                selectedPersonnelQuoteIds.Add(id);
+            }
+            ApplyPersonnelSelectionChanged();
+        }
+
+        private void OnSelectAllCompanyShifts()
+        {
+            if (string.IsNullOrWhiteSpace(selectedFilterEmpresa)) return;
+            var companyShifts = personnelQuotes.Where(x => x.ClienteNombre == selectedFilterEmpresa).ToList();
+            if (!companyShifts.Any()) return;
+
+            selectedPersonnelQuoteIds.Clear();
+            foreach (var s in companyShifts)
+            {
+                selectedPersonnelQuoteIds.Add(s.Id);
+            }
+            ApplyPersonnelSelectionChanged();
+        }
+
+        private void ApplyPersonnelSelectionChanged()
+        {
+            var sel = SelectedPersonnelQuotes;
+            selectedPersonnelQuote = sel.FirstOrDefault();
+            selectedPersonnelQuoteId = selectedPersonnelQuote?.Id;
+
+            if (selectedPersonnelQuote != null)
+            {
+                decimal hrs = CurrentHorasTurno;
+                if (hrs == 12m && diasOperativosMes == 26m)
+                {
+                    diasOperativosMes = 16m;
+                    turnosAsignadosMes = 16m;
+                }
+                else if (hrs <= 8m && diasOperativosMes == 16m)
+                {
+                    diasOperativosMes = 26m;
+                    turnosAsignadosMes = 26m;
+                }
             }
             SyncTarifaIfAuto();
             RecalculatePortfolioItems();
@@ -1101,6 +1182,7 @@ namespace BsOperaciones.Pages.Comercial
                 utilidadPorcentaje = refItem.UtilidadPorcentaje > 0m ? refItem.UtilidadPorcentaje : 35m;
                 manualTurno = string.IsNullOrWhiteSpace(refItem.Turno) ? "Diurno" : refItem.Turno;
 
+                selectedPersonnelQuoteIds.Clear();
                 if (refItem.PersonalCotizacionId.HasValue)
                 {
                     selectedPersonnelQuoteId = refItem.PersonalCotizacionId.Value;
@@ -1108,6 +1190,20 @@ namespace BsOperaciones.Pages.Comercial
                     if (selectedPersonnelQuote != null)
                     {
                         selectedFilterEmpresa = selectedPersonnelQuote.ClienteNombre;
+                        bool isConsolidated = !string.IsNullOrWhiteSpace(refItem.Turno) &&
+                            (refItem.Turno.Contains("2 Turnos", StringComparison.OrdinalIgnoreCase)
+                             || refItem.Turno.Contains("Consolidado", StringComparison.OrdinalIgnoreCase)
+                             || refItem.Turno.Contains("+", StringComparison.Ordinal));
+                        var companyShifts = personnelQuotes.Where(x => x.ClienteNombre == selectedFilterEmpresa).ToList();
+                        if (isConsolidated && companyShifts.Count > 1)
+                        {
+                            foreach (var sh in companyShifts)
+                                selectedPersonnelQuoteIds.Add(sh.Id);
+                        }
+                        else
+                        {
+                            selectedPersonnelQuoteIds.Add(selectedPersonnelQuote.Id);
+                        }
                     }
                 }
                 else
@@ -1166,6 +1262,7 @@ namespace BsOperaciones.Pages.Comercial
             mermaPorcentaje = 2.00m;
             utilidadPorcentaje = 35.00m;
             selectedFilterEmpresa = "";
+            selectedPersonnelQuoteIds.Clear();
             selectedPersonnelQuoteId = null;
             selectedPersonnelQuote = null;
             currentItems.Clear();

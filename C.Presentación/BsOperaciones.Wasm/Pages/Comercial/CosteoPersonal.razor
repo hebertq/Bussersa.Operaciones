@@ -415,9 +415,13 @@
                                 <MudTh Style="text-align: right;">Tarifa por Día Acordada</MudTh>
                                 <MudTh Style="text-align: right;">Tarifa por Hora Acordada</MudTh>
                                 <MudTh Style="text-align: right;">Hora Extra / Feriado / Domingo</MudTh>
+                                <MudTh Style="width: 90px; text-align: center;">Acciones</MudTh>
                             </HeaderContent>
                             <RowTemplate>
-                                <MudTd DataLabel="Turno">@(context.PersonalDetalle?.Turno ?? "Sin Turno")</MudTd>
+                                <MudTd DataLabel="Turno">
+                                    <div class="font-bold">@(context.PersonalDetalle?.Turno ?? "Sin Turno")</div>
+                                    <MudText Typo="Typo.caption" Class="text-muted">@context.NumeroCotizacion</MudText>
+                                </MudTd>
                                 <MudTd DataLabel="Horas" Style="text-align: center;">@(context.PersonalDetalle?.HorasTurnoTexto ?? "8") hrs</MudTd>
                                 <MudTd DataLabel="Sugerida (Día / Hora)" Style="text-align: right;">
                                     C$ @GetQuoteTarifaDiaSugerida(context).ToString("N2") / día &bull; C$ @GetQuoteTarifaHoraSugerida(context).ToString("N2") / hr
@@ -433,6 +437,16 @@
                                     </div>
                                 </MudTd>
                                 <MudTd DataLabel="H. Extra / Feriado / Domingo" Style="text-align: right;">C$ @(context.PersonalDetalle?.TarifaExtra.ToString("N2") ?? "0.00") / hora</MudTd>
+                                <MudTd Style="text-align: center;">
+                                    <div class="d-flex justify-center gap-1">
+                                        <MudTooltip Text="Cargar en el cotizador para corregir">
+                                            <MudIconButton Icon="@Icons.Material.Filled.Edit" Color="Color.Primary" Size="Size.Small" OnClick="@(() => LoadQuoteToForm(context))" />
+                                        </MudTooltip>
+                                        <MudTooltip Text="Eliminar este turno">
+                                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" OnClick="@(() => DeleteQuote(context.Id))" />
+                                        </MudTooltip>
+                                    </div>
+                                </MudTd>
                             </RowTemplate>
                             <NoRecordsContent>
                                 <div class="pa-4 text-center text-muted">No se han guardado turnos para el cliente "@cliente". Agregue y guarde turnos arriba.</div>
@@ -515,7 +529,10 @@
                                                 <MudTh style="width: 80px; text-align: center;">Acciones</MudTh>
                                             </HeaderContent>
                                             <RowTemplate>
-                                                <MudTd DataLabel="Turno">@detailContext.PersonalDetalle?.Turno</MudTd>
+                                                <MudTd DataLabel="Turno">
+                                                    <div class="font-bold">@detailContext.PersonalDetalle?.Turno</div>
+                                                    <MudText Typo="Typo.caption" Class="text-muted">@detailContext.NumeroCotizacion</MudText>
+                                                </MudTd>
                                                 <MudTd DataLabel="Horas">@(detailContext.PersonalDetalle?.HorasTurnoTexto ?? "8") hrs</MudTd>
                                                 <MudTd DataLabel="Sugerida">C$ @GetQuoteTarifaDiaSugerida(detailContext).ToString("N2")/día &bull; C$ @GetQuoteTarifaHoraSugerida(detailContext).ToString("N2")/hr</MudTd>
                                                 <MudTd DataLabel="Tarifa Día Acordada">

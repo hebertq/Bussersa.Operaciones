@@ -219,23 +219,33 @@ namespace BsOperaciones.Pages.Comercial
             {
                 savedQuotes = res.Model.Where(x => x.TipoCosteo == "Personal").ToList();
 
-                // Agrupar
+                // Agrupar todos los turnos de un mismo cliente juntos en el historial (sin partirlos por mes)
+                var culture = new System.Globalization.CultureInfo("es-NI");
                 groupedQuotes = savedQuotes
-                    .GroupBy(x => new { 
-                        Cliente = x.ClienteNombre, 
-                        x.FechaCreacion.Year,
-                        x.FechaCreacion.Month
-                    })
-                    .Select(g => new GroupedCotizacion
+                    .GroupBy(x => (x.ClienteNombre ?? "").Trim().ToUpperInvariant())
+                    .Select(g =>
                     {
-                        ClienteNombre = g.Key.Cliente,
-                        Periodo = new DateTime(g.Key.Year, g.Key.Month, 1).ToString("MMMM yyyy", new System.Globalization.CultureInfo("es-NI")),
-                        Year = g.Key.Year,
-                        Month = g.Key.Month,
-                        Quotes = g.OrderByDescending(x => x.FechaCreacion).ToList()
+                        var ordered = g.OrderByDescending(x => x.FechaCreacion)
+                                       .ThenBy(x => x.PersonalDetalle?.Turno)
+                                       .ToList();
+                        var newest = ordered.First();
+                        var oldest = ordered.Last();
+                        string periodo = (newest.FechaCreacion.Year == oldest.FechaCreacion.Year && newest.FechaCreacion.Month == oldest.FechaCreacion.Month)
+                            ? newest.FechaCreacion.ToString("MMMM yyyy", culture)
+                            : $"{oldest.FechaCreacion.ToString("MMM yyyy", culture)} – {newest.FechaCreacion.ToString("MMM yyyy", culture)}";
+
+                        return new GroupedCotizacion
+                        {
+                            ClienteNombre = newest.ClienteNombre,
+                            Periodo = periodo,
+                            Year = newest.FechaCreacion.Year,
+                            Month = newest.FechaCreacion.Month,
+                            Quotes = ordered
+                        };
                     })
                     .OrderByDescending(g => g.Year)
                     .ThenByDescending(g => g.Month)
+                    .ThenBy(g => g.ClienteNombre)
                     .ToList();
 
                 foreach (var g in groupedQuotes)
@@ -364,6 +374,7 @@ namespace BsOperaciones.Pages.Comercial
                     }
                 }
             }
+            activeTabIndex = 0;
             Snackbar.Add($"Modo edición activado para el turno '{turno}' de '{cliente}'. Modifique los valores y presione Guardar Cambios.", Severity.Info);
         }
 
