@@ -4105,11 +4105,19 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                     var res = response.Model;
                     int creados = res.Exitosos;
 
+                    var ticketsMovCreados = new List<int>();
+                    var erroresMov = new List<string>();
+
                     // Estampar los IDs de Redmine en los empleados correspondientes (EXCLUSIVAMENTE PRESENTES)
                     if (res.Detalles != null)
                     {
                         foreach (var det in res.Detalles)
                         {
+                            if (det.RedmineIssueId.HasValue && det.RedmineIssueId.Value > 0)
+                                ticketsMovCreados.Add(det.RedmineIssueId.Value);
+                            if (!det.Exitoso && !string.IsNullOrWhiteSpace(det.Mensaje))
+                                erroresMov.Add($"Grupo {det.FilaIndex}: {det.Mensaje}");
+
                             var grupo = gruposConsolidados.FirstOrDefault(g => g.GrupoIndex == det.FilaIndex);
                             if (grupo != null && (det.RedmineIssueId.HasValue || det.RedmineViaticosIssueId.HasValue))
                             {
@@ -4140,8 +4148,18 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                         }
                     }
 
+                    await AutoGuardarBorradorLocal();
                     ActualizarGruposConsolidados();
-                    _snackbar.Add($"🚀 {creados} ticket(s) creados con éxito en Helpdesk Redmine.", Severity.Success);
+                    if (creados > 0)
+                    {
+                        string listaTck = FormatearTicketsResumen(ticketsMovCreados);
+                        _snackbar.Add($"🚀 {creados} ticket(s) de Movimientos creados en Helpdesk{listaTck}.", Severity.Success, cfg => cfg.VisibleStateDuration = 8000);
+                    }
+                    if (res.Fallidos > 0 || creados == 0)
+                    {
+                        string detErr = erroresMov.Any() ? $" Detalle: {string.Join(" | ", erroresMov.Take(3))}" : string.Empty;
+                        _snackbar.Add($"⚠️ No se pudieron generar {Math.Max(res.Fallidos, totalGrupos - creados)} ticket(s) de Movimientos.{detErr}", creados == 0 ? Severity.Error : Severity.Warning, cfg => cfg.VisibleStateDuration = 10000);
+                    }
                 }
                 else
                 {
@@ -4762,10 +4780,14 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                 if (response?.Model != null)
                 {
                     var res = response.Model;
+                    var ticketsAusCreados = new List<int>();
                     if (res.Detalles != null)
                     {
                         foreach (var det in res.Detalles)
                         {
+                            if (det.RedmineIssueId.HasValue && det.RedmineIssueId.Value > 0)
+                                ticketsAusCreados.Add(det.RedmineIssueId.Value);
+
                             var emp = ausentes.FirstOrDefault(x => x.CodigoEmpleado == det.CodigoEmpleado);
                             if (emp != null && det.RedmineIssueId.HasValue)
                             {
@@ -4786,9 +4808,11 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                         }
                     }
 
+                    await AutoGuardarBorradorLocal();
                     if (res.Exitosos > 0)
                     {
-                        _snackbar.Add($"✅ Se generaron {res.Exitosos} solicitud(es) de ausencia en Helpdesk con éxito.", Severity.Success);
+                        string listaTck = FormatearTicketsResumen(ticketsAusCreados);
+                        _snackbar.Add($"✅ Se generaron {res.Exitosos} solicitud(es) de ausencia en Helpdesk{listaTck}.", Severity.Success, cfg => cfg.VisibleStateDuration = 8000);
                     }
                     if (res.Fallidos > 0)
                     {
@@ -5006,8 +5030,8 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                         Asunto = !string.IsNullOrWhiteSpace(g.Cliente) ? $"{g.Cliente} - {g.Area} - {g.Puesto}".Trim() : $"{g.Area} - {g.Puesto}".Trim(),
                         Observaciones = obsConLiquidacion,
                         Bonos = "0.00",
-                        VtcoTrasp = g.VtcoTrasp > 0 ? g.VtcoTrasp.ToString("N2", CultureInfo.InvariantCulture) : "0",
-                        VtcoAlim = g.VtcoAlim > 0 ? g.VtcoAlim.ToString("N2", CultureInfo.InvariantCulture) : "0"
+                        VtcoTrasp = g.VtcoTrasp > 0 ? g.VtcoTrasp.ToString("F2", CultureInfo.InvariantCulture) : "0",
+                        VtcoAlim = g.VtcoAlim > 0 ? g.VtcoAlim.ToString("F2", CultureInfo.InvariantCulture) : "0"
                     };
                 }).ToList();
 
@@ -5027,10 +5051,20 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                 if (response?.Model != null)
                 {
                     var res = response.Model;
+                    var ticketsViatCreados = new List<int>();
+                    var erroresViat = new List<string>();
+
                     if (res.Detalles != null)
                     {
                         foreach (var det in res.Detalles)
                         {
+                            if (det.RedmineViaticosIssueId.HasValue && det.RedmineViaticosIssueId.Value > 0)
+                                ticketsViatCreados.Add(det.RedmineViaticosIssueId.Value);
+
+                            var errDet = !string.IsNullOrWhiteSpace(det.MensajeViaticos) ? det.MensajeViaticos : det.Mensaje;
+                            if (!det.Exitoso && !string.IsNullOrWhiteSpace(errDet))
+                                erroresViat.Add($"Grupo {det.FilaIndex}: {errDet}");
+
                             var grupo = gruposConViaticosPendientes.FirstOrDefault(g => g.Index == det.FilaIndex);
                             if (grupo != null && det.RedmineViaticosIssueId.HasValue)
                             {
@@ -5059,8 +5093,18 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                         }
                     }
 
+                    await AutoGuardarBorradorLocal();
                     ActualizarGruposConsolidados();
-                    _snackbar.Add($"✅ {res.Exitosos} solicitud(es) de viáticos generadas en Operaciones (Tracker 27).", Severity.Success);
+                    if (res.Exitosos > 0)
+                    {
+                        string listaTck = FormatearTicketsResumen(ticketsViatCreados);
+                        _snackbar.Add($"✅ {res.Exitosos} solicitud(es) de viáticos generadas en Operaciones (Tracker 27){listaTck}.", Severity.Success, cfg => cfg.VisibleStateDuration = 8000);
+                    }
+                    if (res.Fallidos > 0 || res.Exitosos == 0)
+                    {
+                        string detErr = erroresViat.Any() ? $" Detalle: {string.Join(" | ", erroresViat.Take(3))}" : string.Empty;
+                        _snackbar.Add($"⚠️ No se pudieron generar {Math.Max(res.Fallidos, gruposConViaticosPendientes.Count - res.Exitosos)} solicitud(es) de viáticos (Tracker 27).{detErr}", res.Exitosos == 0 ? Severity.Error : Severity.Warning, cfg => cfg.VisibleStateDuration = 10000);
+                    }
                 }
                 else
                 {
@@ -5175,10 +5219,14 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                 if (response?.Model != null)
                 {
                     var res = response.Model;
+                    var ticketsBonosCreados = new List<int>();
                     if (res.Detalles != null)
                     {
                         foreach (var det in res.Detalles)
                         {
+                            if (det.RedmineIssueId.HasValue && det.RedmineIssueId.Value > 0)
+                                ticketsBonosCreados.Add(det.RedmineIssueId.Value);
+
                             var emp = conBono.FirstOrDefault(x => x.CodigoEmpleado == det.CodigoEmpleado);
                             if (emp != null && det.RedmineIssueId.HasValue)
                             {
@@ -5198,9 +5246,11 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                         }
                     }
 
+                    await AutoGuardarBorradorLocal();
                     if (res.Exitosos > 0)
                     {
-                        _snackbar.Add($"✅ Se generaron {res.Exitosos} solicitud(es) de Bono Diario en RRHH (Tracker 11) con éxito.", Severity.Success);
+                        string listaTck = FormatearTicketsResumen(ticketsBonosCreados);
+                        _snackbar.Add($"✅ Se generaron {res.Exitosos} solicitud(es) de Bono Diario en RRHH (Tracker 11){listaTck}.", Severity.Success, cfg => cfg.VisibleStateDuration = 8000);
                     }
                     if (res.Fallidos > 0)
                     {
@@ -6115,6 +6165,8 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
             enviandoTicketsHe = true;
             StateHasChanged();
             int creados = 0;
+            var ticketsHeCreados = new List<int>();
+            var erroresHe = new List<string>();
             try
             {
                 DateTime fRef = (fechaSeleccionada ?? DateTime.Today).Date;
@@ -6150,13 +6202,31 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                     if (resp != null && !resp.Respuesta.ExisteError && resp.Model != null && resp.Model.Exitosos > 0)
                     {
                         creados++;
+                        var tcksGrupo = resp.Model.Detalles?
+                            .Where(d => d.TicketRedmineId.HasValue && d.TicketRedmineId.Value > 0)
+                            .Select(d => d.TicketRedmineId!.Value)
+                            .Distinct()
+                            ?? Enumerable.Empty<int>();
+                        ticketsHeCreados.AddRange(tcksGrupo);
+                    }
+                    else
+                    {
+                        string errG = resp?.Model?.Detalles?.FirstOrDefault(d => !d.Exitoso && !string.IsNullOrWhiteSpace(d.Mensaje))?.Mensaje
+                            ?? resp?.Respuesta?.MensajeError
+                            ?? "Sin respuesta del servidor";
+                        erroresHe.Add($"{grupo.Area}/{grupo.Puesto}: {errG}");
                     }
                 }
 
                 await CargarAutorizacionesHorasExtras();
                 if (creados > 0)
                 {
-                    _snackbar.Add($"🚀 {creados} ticket(s) de Horas Extras creados con éxito en Helpdesk.", Severity.Success);
+                    string listaTck = FormatearTicketsResumen(ticketsHeCreados);
+                    _snackbar.Add($"🚀 {creados} ticket(s) de Horas Extras creados en Helpdesk{listaTck}.", Severity.Success, cfg => cfg.VisibleStateDuration = 8000);
+                }
+                if (erroresHe.Any())
+                {
+                    _snackbar.Add($"⚠️ No se pudieron generar {erroresHe.Count} ticket(s) de Horas Extras. Detalle: {string.Join(" | ", erroresHe.Take(3))}", creados == 0 ? Severity.Error : Severity.Warning, cfg => cfg.VisibleStateDuration = 10000);
                 }
             }
             catch (Exception ex)
@@ -7206,6 +7276,16 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                 $"Conciliación {etiquetaCliente} completada: {actualizados} actualizados, {nuevosAgregados} agregados y {conHorasExtras} con Horas Extras cuadradas. Haz clic en 'GUARDAR EN BD'.",
                 Severity.Success);
             StateHasChanged();
+        }
+
+        private static string FormatearTicketsResumen(IEnumerable<int> ticketIds)
+        {
+            var distintos = ticketIds.Where(id => id > 0).Distinct().ToList();
+            if (!distintos.Any()) return string.Empty;
+            const int maxMostrar = 8;
+            var primeros = distintos.Take(maxMostrar).Select(id => $"#{id}");
+            string extra = distintos.Count > maxMostrar ? $" (+{distintos.Count - maxMostrar} más)" : string.Empty;
+            return $" ({string.Join(", ", primeros)}{extra})";
         }
 }
     }
