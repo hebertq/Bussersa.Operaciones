@@ -17,7 +17,71 @@
     </TitleContent>
     <DialogContent>
         <MudContainer Class="pa-0">
-            <MudText Typo="Typo.subtitle2" Class="fw-bold mb-2">Turnos y Horarios Predefinidos:</MudText>
+            @if (!string.IsNullOrWhiteSpace(TurnoProgramado))
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined" Class="mb-3 py-1 px-3">
+                    <MudText Typo="Typo.caption">
+                        <b>Turno programado esta semana:</b> @TurnoProgramado
+                        @if (!string.IsNullOrWhiteSpace(EntradaProgramada) && !string.IsNullOrWhiteSpace(SalidaProgramada))
+                        {
+                            <span> (@EntradaProgramada - @SalidaProgramada)</span>
+                        }
+                    </MudText>
+                </MudAlert>
+            }
+
+            @if (EsClientePepsi)
+            {
+                <MudText Typo="Typo.subtitle2" Class="fw-bold mb-1" Color="Color.Primary">Turnos CBC Pepsi:</MudText>
+                <MudGrid Spacing="1" Class="mb-3">
+                    <MudItem xs="6">
+                        <MudButton Variant="@(TurnoNombre == "Diurno" && HoraEntrada == "07:00" && HoraSalida == "16:36" ? Variant.Filled : Variant.Outlined)"
+                                   Color="Color.Primary"
+                                   Size="Size.Small"
+                                   FullWidth="true"
+                                   StartIcon="@Icons.Material.Filled.WbSunny"
+                                   OnClick="@(() => AplicarTurno("Diurno", "07:00", "16:36", "1.00"))"
+                                   Style="text-transform: none;">
+                            Pepsi Diurno (07:00 - 16:36)
+                        </MudButton>
+                    </MudItem>
+                    <MudItem xs="6">
+                        <MudButton Variant="@(TurnoNombre == "Diurno" && HoraEntrada == "07:00" && HoraSalida == "12:00" ? Variant.Filled : Variant.Outlined)"
+                                   Color="Color.Info"
+                                   Size="Size.Small"
+                                   FullWidth="true"
+                                   StartIcon="@Icons.Material.Filled.WbTwilight"
+                                   OnClick="@(() => AplicarTurno("Diurno", "07:00", "12:00", "0.00"))"
+                                   Style="text-transform: none;">
+                            Pepsi Sáb (07:00 - 12:00)
+                        </MudButton>
+                    </MudItem>
+                    <MudItem xs="6">
+                        <MudButton Variant="@(TurnoNombre == "Nocturno" && HoraEntrada == "14:30" && HoraSalida == "22:30" ? Variant.Filled : Variant.Outlined)"
+                                   Color="Color.Dark"
+                                   Size="Size.Small"
+                                   FullWidth="true"
+                                   StartIcon="@Icons.Material.Filled.NightsStay"
+                                   OnClick="@(() => AplicarTurno("Nocturno", "14:30", "22:30", "1.00"))"
+                                   Style="text-transform: none;">
+                            Pepsi Nocturno (14:30 - 22:30)
+                        </MudButton>
+                    </MudItem>
+                    <MudItem xs="6">
+                        <MudButton Variant="@(TurnoNombre == "Nocturno" && HoraEntrada == "07:00" && HoraSalida == "22:30" ? Variant.Filled : Variant.Outlined)"
+                                   Color="Color.Warning"
+                                   Size="Size.Small"
+                                   FullWidth="true"
+                                   StartIcon="@Icons.Material.Filled.Bolt"
+                                   OnClick="@(() => AplicarTurno("Nocturno", "07:00", "22:30", "2.00"))"
+                                   Style="text-transform: none;">
+                            Nocturno + Mañana HE (07:00-22:30)
+                        </MudButton>
+                    </MudItem>
+                </MudGrid>
+            }
+
+            <MudText Typo="Typo.subtitle2" Class="fw-bold mb-2">Turnos y Horarios Generales:</MudText>
             
             <MudGrid Spacing="1" Class="mb-3">
                 <MudItem xs="6">
@@ -76,7 +140,7 @@
                     </MudButton>
                 </MudItem>
                 <MudItem xs="6">
-                    <MudButton Variant="@(TurnoNombre == "Nocturno" ? Variant.Filled : Variant.Outlined)"
+                    <MudButton Variant="@(TurnoNombre == "Nocturno" && HoraEntrada == "22:00" && HoraSalida == "06:00" ? Variant.Filled : Variant.Outlined)"
                                Color="Color.Dark"
                                Size="Size.Small"
                                FullWidth="true"
@@ -111,12 +175,19 @@
                                   Placeholder="16:00" />
                 </MudItem>
                 <MudItem xs="12">
-                    <MudTextField @bind-Value="TurnoNombre" 
-                                  Label="Nombre del Turno" 
-                                  Variant="Variant.Outlined" 
-                                  Margin="Margin.Dense" 
-                                  Adornment="Adornment.Start"
-                                  AdornmentIcon="@Icons.Material.Filled.Label" />
+                    <MudSelect T="string"
+                               @bind-Value="TurnoNombre"
+                               Label="Turno Base del Colaborador"
+                               Variant="Variant.Outlined"
+                               Margin="Margin.Dense"
+                               Adornment="Adornment.Start"
+                               AdornmentIcon="@Icons.Material.Filled.Label"
+                               HelperText="@(TurnoNombre == "Nocturno" ? "Si ingresa por la mañana, el bloque matutino contará como Horas Extras y el turno nocturno como Normal." : null)">
+                        <MudSelectItem Value="@("Diurno")">Diurno</MudSelectItem>
+                        <MudSelectItem Value="@("Nocturno")">Nocturno</MudSelectItem>
+                        <MudSelectItem Value="@("Mixto")">Mixto</MudSelectItem>
+                        <MudSelectItem Value="@("DCC")">DCC</MudSelectItem>
+                    </MudSelect>
                 </MudItem>
             </MudGrid>
 
@@ -145,6 +216,10 @@
 
     [Parameter] public int CodigoEmpleado { get; set; }
     [Parameter] public string NombreEmpleado { get; set; } = string.Empty;
+    [Parameter] public string ClienteNombre { get; set; } = string.Empty;
+    [Parameter] public string? TurnoProgramado { get; set; }
+    [Parameter] public string? EntradaProgramada { get; set; }
+    [Parameter] public string? SalidaProgramada { get; set; }
     [Parameter] public string TurnoInicial { get; set; } = "Diurno";
     [Parameter] public string EntradaInicial { get; set; } = "07:00";
     [Parameter] public string SalidaInicial { get; set; } = "16:00";
@@ -153,20 +228,27 @@
     public string TurnoNombre { get; set; } = "Diurno";
     public string HoraEntrada { get; set; } = "07:00";
     public string HoraSalida { get; set; } = "16:00";
+    public string? TiempoComidaSugerido { get; set; }
     public bool AplicarASeleccionados { get; set; } = false;
+
+    private bool EsClientePepsi =>
+        !string.IsNullOrWhiteSpace(ClienteNombre)
+        && (ClienteNombre.Contains("Pepsi", StringComparison.OrdinalIgnoreCase)
+            || ClienteNombre.Contains("CBC", StringComparison.OrdinalIgnoreCase));
 
     protected override void OnInitialized()
     {
-        TurnoNombre = TurnoInicial;
+        TurnoNombre = string.IsNullOrWhiteSpace(TurnoInicial) ? "Diurno" : TurnoInicial;
         HoraEntrada = EntradaInicial;
         HoraSalida = SalidaInicial;
     }
 
-    private void AplicarTurno(string turno, string entrada, string salida)
+    private void AplicarTurno(string turno, string entrada, string salida, string? comidaSugerida = null)
     {
         TurnoNombre = turno;
         HoraEntrada = entrada;
         HoraSalida = salida;
+        TiempoComidaSugerido = comidaSugerida;
     }
 
     private void Cancelar() => MudDialog.Cancel();
@@ -178,6 +260,7 @@
             TurnoNombre = this.TurnoNombre,
             HoraEntrada = this.HoraEntrada,
             HoraSalida = this.HoraSalida,
+            TiempoComidaSugerido = this.TiempoComidaSugerido,
             AplicarASeleccionados = this.AplicarASeleccionados
         }));
     }
@@ -187,6 +270,7 @@
         public string TurnoNombre { get; set; } = string.Empty;
         public string HoraEntrada { get; set; } = string.Empty;
         public string HoraSalida { get; set; } = string.Empty;
+        public string? TiempoComidaSugerido { get; set; }
         public bool AplicarASeleccionados { get; set; } = false;
     }
 }

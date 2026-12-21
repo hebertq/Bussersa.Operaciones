@@ -60,6 +60,118 @@ namespace BsOperaciones.Pages.Operaciones
         // Single unifed collection for all employees in the screen
         private List<ProgramacionTurnoDto> AllRotationItems { get; set; } = new();
 
+        // Horario configurado por turno (Entrada / Salida)
+        private Dictionary<string, (string Entrada, string Salida)> ShiftSchedules { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+        private (string Entrada, string Salida) GetDefaultScheduleForShift(string shiftName)
+        {
+            var opName = OperacionesList.FirstOrDefault(o => o.id == SelectedOperacionId)?.nombre ?? string.Empty;
+            bool isPepsi = SelectedOperacionId == 27 || opName.Contains("Pepsi", StringComparison.OrdinalIgnoreCase) || opName.Contains("CBC", StringComparison.OrdinalIgnoreCase);
+            bool isGlacial = SelectedOperacionId == 28 || opName.Contains("Glacial", StringComparison.OrdinalIgnoreCase);
+
+            if (isPepsi)
+            {
+                if (string.Equals(shiftName, "Nocturno", StringComparison.OrdinalIgnoreCase) || string.Equals(shiftName, "Noche", StringComparison.OrdinalIgnoreCase))
+                    return ("14:30", "22:30");
+                if (string.Equals(shiftName, "Tarde", StringComparison.OrdinalIgnoreCase))
+                    return ("14:30", "22:30");
+                return ("07:00", "16:36");
+            }
+
+            if (isGlacial)
+            {
+                if (string.Equals(shiftName, "Nocturno", StringComparison.OrdinalIgnoreCase) || string.Equals(shiftName, "Noche", StringComparison.OrdinalIgnoreCase))
+                    return ("15:00", "22:00");
+                return ("07:00", "16:00");
+            }
+
+            if (string.Equals(shiftName, "Nocturno", StringComparison.OrdinalIgnoreCase) || string.Equals(shiftName, "Noche", StringComparison.OrdinalIgnoreCase))
+                return ("22:00", "06:00");
+            if (string.Equals(shiftName, "Tarde", StringComparison.OrdinalIgnoreCase))
+                return ("14:00", "22:00");
+            if (string.Equals(shiftName, "Mañana", StringComparison.OrdinalIgnoreCase))
+                return ("06:00", "14:00");
+
+            return ("07:00", "16:00");
+        }
+
+        private void EnsureShiftSchedulesInitialized()
+        {
+            foreach (var shiftName in GetShiftNames())
+            {
+                if (!ShiftSchedules.TryGetValue(shiftName, out var cur) || string.IsNullOrWhiteSpace(cur.Entrada) || string.IsNullOrWhiteSpace(cur.Salida))
+                {
+                    ShiftSchedules[shiftName] = GetDefaultScheduleForShift(shiftName);
+                }
+            }
+        }
+
+        private string GetShiftEntrada(int index)
+        {
+            var names = GetShiftNames();
+            if (index < 0 || index >= names.Count) return "07:00";
+            string shiftName = names[index];
+            if (!ShiftSchedules.TryGetValue(shiftName, out var s) || string.IsNullOrWhiteSpace(s.Entrada))
+            {
+                s = GetDefaultScheduleForShift(shiftName);
+                ShiftSchedules[shiftName] = s;
+            }
+            return s.Entrada;
+        }
+
+        private string GetShiftSalida(int index)
+        {
+            var names = GetShiftNames();
+            if (index < 0 || index >= names.Count) return "16:00";
+            string shiftName = names[index];
+            if (!ShiftSchedules.TryGetValue(shiftName, out var s) || string.IsNullOrWhiteSpace(s.Salida))
+            {
+                s = GetDefaultScheduleForShift(shiftName);
+                ShiftSchedules[shiftName] = s;
+            }
+            return s.Salida;
+        }
+
+        private void SetShiftEntrada(int index, string? value)
+        {
+            var names = GetShiftNames();
+            if (index < 0 || index >= names.Count || string.IsNullOrWhiteSpace(value)) return;
+            string shiftName = names[index];
+            string salida = GetShiftSalida(index);
+            ShiftSchedules[shiftName] = (value.Trim(), salida);
+            SyncSchedulesForShifts();
+            StateHasChanged();
+        }
+
+        private void SetShiftSalida(int index, string? value)
+        {
+            var names = GetShiftNames();
+            if (index < 0 || index >= names.Count || string.IsNullOrWhiteSpace(value)) return;
+            string shiftName = names[index];
+            string entrada = GetShiftEntrada(index);
+            ShiftSchedules[shiftName] = (entrada, value.Trim());
+            SyncSchedulesForShifts();
+            StateHasChanged();
+        }
+
+        private void SyncSchedulesForShifts()
+        {
+            EnsureShiftSchedulesInitialized();
+            foreach (var item in AllRotationItems)
+            {
+                if (string.IsNullOrWhiteSpace(item.Turno))
+                {
+                    item.HoraEntrada = string.Empty;
+                    item.HoraSalida = string.Empty;
+                }
+                else if (ShiftSchedules.TryGetValue(item.Turno, out var sched))
+                {
+                    item.HoraEntrada = sched.Entrada;
+                    item.HoraSalida = sched.Salida;
+                }
+            }
+        }
+
         protected override void OnAfterRender(bool firstRender)
         {
             base.OnAfterRender(firstRender);
@@ -110,6 +222,8 @@ namespace BsOperaciones.Pages.Operaciones
         private async Task OnOperacionChanged(int? opId)
         {
             SelectedOperacionId = opId;
+            ShiftSchedules.Clear();
+            EnsureShiftSchedulesInitialized();
             if (SelectedOperacionId.HasValue && SelectedMonday.HasValue)
             {
                 await LoadWeekSchedule(SelectedMonday.Value);
@@ -201,8 +315,26 @@ namespace BsOperaciones.Pages.Operaciones
                         bool hasOne = savedList.All(x => x.Turno == "Turno Único");
                         _selectedCantidadTurnos = hasThree ? 3 : (hasOne ? 1 : 2);
 
+                        ShiftSchedules.Clear();
+                        foreach (var grp in savedList.Where(x => !string.IsNullOrWhiteSpace(x.Turno)).GroupBy(x => x.Turno))
+                        {
+                            string ent = grp.Select(x => x.HoraEntrada).FirstOrDefault(h => !string.IsNullOrWhiteSpace(h)) ?? string.Empty;
+                            string sal = grp.Select(x => x.HoraSalida).FirstOrDefault(h => !string.IsNullOrWhiteSpace(h)) ?? string.Empty;
+                            if (!string.IsNullOrWhiteSpace(ent) && !string.IsNullOrWhiteSpace(sal))
+                            {
+                                ShiftSchedules[grp.Key] = (ent, sal);
+                            }
+                        }
+                        EnsureShiftSchedulesInitialized();
+
                         // Populate all loaded items into the collection
                         AllRotationItems.AddRange(savedList);
+                        SyncSchedulesForShifts();
+                    }
+                    else
+                    {
+                        ShiftSchedules.Clear();
+                        EnsureShiftSchedulesInitialized();
                     }
                 }
                 else
@@ -321,6 +453,7 @@ namespace BsOperaciones.Pages.Operaciones
                     else item.SupervisorId = null;
                 }
             }
+            SyncSchedulesForShifts();
         }
 
         private void MoveOperator(ProgramacionTurnoDto op, string targetShift)

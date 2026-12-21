@@ -147,7 +147,7 @@ namespace BsOperaciones.Pages.Operaciones.ConsultaFacturacion
                             TicketAutorizacionId = x.ticket_autorizacion_id,
                             EstadoAutorizacionHe = x.estado_autorizacion_he ?? string.Empty,
                             TokenReciboHe = x.token_recibo_he ?? string.Empty,
-                            Turno = DeterminarTurnoOperativo(operacionId, x.entrada_movimiento, x.salida_movimiento)
+                            Turno = DeterminarTurnoOperativo(operacionId, x.entrada_movimiento, x.salida_movimiento, x.regla_aplicada)
                         };
                     }).ToList();
 
@@ -1087,13 +1087,26 @@ namespace BsOperaciones.Pages.Operaciones.ConsultaFacturacion
             return Math.Round(suma, 2);
         }
 
-        public static string DeterminarTurnoOperativo(int opId, string? entradaStr, string? salidaStr)
+        public static string DeterminarTurnoOperativo(int opId, string? entradaStr, string? salidaStr, string? reglaAplicada = null)
         {
+            if (!string.IsNullOrWhiteSpace(reglaAplicada)
+                && (reglaAplicada.Contains("Nocturno", StringComparison.OrdinalIgnoreCase)
+                    || reglaAplicada.Contains("Noct.", StringComparison.OrdinalIgnoreCase)))
+            {
+                return "Nocturno";
+            }
+
             if (TryParseHora(entradaStr, out var ent) && TryParseHora(salidaStr, out var sal) && ent != sal)
             {
                 double startMin = ent.TotalMinutes;
                 double endMin = sal.TotalMinutes;
                 if (endMin <= startMin) endMin += 1440.0;
+
+                // En operaciones con turno vespertino/nocturno equivalente (Pepsi 14:30-22:30, Glacial 15:00-22:00)
+                if ((opId == 27 || opId == 28) && startMin >= 780.0)
+                {
+                    return "Nocturno";
+                }
 
                 // Si inicia entre 04:00 y 12:00 y cumple >= 8h antes de las 20:00, es turno Diurno (aunque extienda horas extras de noche)
                 double minAntes20 = Math.Min(endMin, 1200.0) - startMin;
@@ -1101,12 +1114,6 @@ namespace BsOperaciones.Pages.Operaciones.ConsultaFacturacion
                     || (startMin >= 360.0 && endMin <= 1200.0))
                 {
                     return "Diurno";
-                }
-
-                // En operaciones con turno vespertino/nocturno equivalente (Pepsi 14:30-22:30, Glacial 15:00-22:00)
-                if ((opId == 27 || opId == 28) && startMin >= 780.0)
-                {
-                    return "Nocturno";
                 }
             }
             return DeterminarTurnoSegunLeyNicaragua(entradaStr, salidaStr);

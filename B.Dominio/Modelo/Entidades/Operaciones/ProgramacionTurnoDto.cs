@@ -11,6 +11,8 @@ namespace Modelo.Entidades.Operaciones
         public string NombreCompleto { get; set; } = string.Empty;
         public string Puesto { get; set; } = string.Empty;
         public string Turno { get; set; } = string.Empty; // "Diurno" o "Nocturno"
+        public string HoraEntrada { get; set; } = string.Empty;
+        public string HoraSalida { get; set; } = string.Empty;
         public int? SupervisorId { get; set; }
         public int OperacionId { get; set; }
     }

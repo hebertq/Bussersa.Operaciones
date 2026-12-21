@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using HostService.Interfaces;
+using MediatR;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Forms;
@@ -14,7 +15,9 @@ using Microsoft.JSInterop;
 using Modelo.Admin;
 using Modelo.ClasesGenericas;
 using Modelo.Entidades.Entradas.Odoo;
+using Modelo.Entidades.Operaciones;
 using Modelo.Interfaces;
+using BsOperaciones.Application.Features.Odoo.Queries;
 using MudBlazor;
 using NPOI.SS.UserModel;
 using NPOI.XSSF.UserModel;
@@ -155,12 +158,17 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
     public partial class RegistroMovimientosSupervisor : ComponentBase, IDisposable
     {
         [Inject] private IOdooService _odooService { get; set; } = null!;
+        [Inject] private IMediator _mediator { get; set; } = null!;
         [Inject] private ISnackbar _snackbar { get; set; } = null!;
         [Inject] private IDialogService _dialogService { get; set; } = null!;
         [Inject] private IJSRuntime _js { get; set; } = null!;
         [Inject] private NavigationManager _navigationManager { get; set; } = null!;
         [Inject] private AuthenticationStateProvider _authStateProvider { get; set; } = null!;
         [Inject] private IUserInfo _userInfo { get; set; } = null!;
+
+        // Caché de Programación y Rotación de Turnos por Operación para la semana activa
+        protected Dictionary<int, List<ProgramacionTurnoDto>> programacionTurnosCachePorOp = new();
+        protected DateTime? fechaSemanaProgramacionCache = null;
 
         // Estado general
         protected bool estaCargando = true;
@@ -1043,6 +1051,9 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                 if (exitoBd && resp?.Model != null && resp.Model.Any())
                 {
                     DateTime fRef = fechaSeleccionada ?? DateTime.Today;
+                    var opsEnResp = resp.Model.Where(x => x.OperacionId > 0).Select(x => x.OperacionId).Distinct().ToList();
+                    await CargarProgramacionTurnosFechaAsync(fRef, opsEnResp);
+
                     var itemsBd = resp.Model.Select(m =>
                     {
                         var entrada = m.HoraEntrada;
@@ -1051,6 +1062,24 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                         var turno = !string.IsNullOrWhiteSpace(m.TurnoNombre) 
                             ? m.TurnoNombre 
                             : DeterminarTurnoSegunLeyNicaragua(m.HoraEntrada, m.HoraSalida);
+
+                        if (m.Asistio)
+                        {
+                            string obsNorm = QuitarAcentosTextoHe(m.Observaciones ?? string.Empty).ToLowerInvariant();
+                            bool obsEsNoche = (obsNorm.Contains("turno noche") || obsNorm.Contains("turno noct"))
+                                              && !obsNorm.Contains("turno dia");
+                            var progEmp = ObtenerProgramacionTurnoColaborador(m.OperacionId, m.IdEmpleado, m.CodigoEmpleado, m.NombreEmpleado);
+                            bool progEsNoche = progEmp != null
+                                && (progEmp.Turno.Contains("Noct", StringComparison.OrdinalIgnoreCase)
+                                    || progEmp.Turno.Contains("Noche", StringComparison.OrdinalIgnoreCase))
+                                && !obsNorm.Contains("turno dia")
+                                && !(NormalizarFormatoHora(entrada) == "07:00" && NormalizarFormatoHora(salida) == "16:36");
+
+                            if (obsEsNoche || progEsNoche || ((m.OperacionId == 27 || m.OperacionId == 28) && TimeSpan.TryParse(NormalizarFormatoHora(entrada), out var tsE) && tsE.TotalMinutes >= 780))
+                            {
+                                turno = "Nocturno";
+                            }
+                        }
 
                         if (!m.Asistio)
                         {
@@ -1112,7 +1141,7 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                     }).ToList();
 
                     edicionesHorarioHePorEmpleado.Clear();
-                    foreach (var mHe in resp.Model.Where(x => x.Asistio && x.CodigoEmpleado > 0 && x.HorasExtras > 0m && !string.IsNullOrWhiteSpace(x.HoraInicioExtra) && !string.IsNullOrWhiteSpace(x.HoraFinExtra)))
+                    foreach (var mHe in resp.Model.Where(x => x.Asistio && x.CodigoEmpleado > 0 && x.TicketHorasExtrasId.HasValue && x.TicketHorasExtrasId.Value > 0 && x.HorasExtras > 0m && !string.IsNullOrWhiteSpace(x.HoraInicioExtra) && !string.IsNullOrWhiteSpace(x.HoraFinExtra)))
                     {
                         string claveBdHe = $"{NormalizarFormatoHora(mHe.HoraEntrada)}-{NormalizarFormatoHora(mHe.HoraSalida)}";
                         edicionesHorarioHePorEmpleado[mHe.CodigoEmpleado] = (
@@ -1196,6 +1225,7 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
 
                 if (exitoBd)
                 {
+                    await CargarProgramacionTurnosFechaAsync((fechaSeleccionada ?? DateTime.Today).Date);
                     await RefrescarTurnosOcupadosFechaBd((fechaSeleccionada ?? DateTime.Today).Date);
                 }
 
@@ -1655,6 +1685,8 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
             {
                 // 1. Consultar colaboradores que ya tienen turno/horario activo (incluyendo del día anterior que siguen en horario) o Vacaciones/Subsidios activos para esta fecha
                 DateTime fechaRefCarga = (fechaSeleccionada ?? DateTime.Today).Date;
+                int opClienteId = ResolverOperacionIdCliente(cliente);
+                await CargarProgramacionTurnosFechaAsync(fechaRefCarga, opClienteId > 0 ? new List<int> { opClienteId } : null);
                 List<Modelo.ClasesGenericas.MovimientoPersonalDiarioDto> listaTurnosYAusenciasBd = await RefrescarTurnosOcupadosFechaBd(fechaRefCarga);
 
                 var bloqueosVacSub = ConstruirBloqueosVacacionesSubsidios(listaTurnosYAusenciasBd, fechaRefCarga);
@@ -1678,8 +1710,11 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                         continue;
                     }
 
+                    string turnoCand = !string.IsNullOrWhiteSpace(item.TurnoDefault) ? item.TurnoDefault : "Diurno";
                     string hEntradaCand = !string.IsNullOrWhiteSpace(item.HoraEntradaDefault) ? item.HoraEntradaDefault : "06:00";
                     string hSalidaCand = !string.IsNullOrWhiteSpace(item.HoraSalidaDefault) ? item.HoraSalidaDefault : "14:00";
+                    string comidaCand = !string.IsNullOrWhiteSpace(item.TiempoComidaDefault) ? item.TiempoComidaDefault : "1.00";
+                    ResolverHorarioProgramadoColaborador(opClienteId, item.IdEmpleado, item.CodigoEmpleado, item.NombreEmpleado, fechaRefCarga, ref turnoCand, ref hEntradaCand, ref hSalidaCand, ref comidaCand);
 
                     // b) Excluir si aún está en horario activo (ej. ingresó el día anterior y su turno sigue activo en esta fecha o se cruza con el horario a cargar),
                     //    o si ya está asignado a otro cliente / préstamo
@@ -1726,10 +1761,10 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                         Cliente = cliente,
                         Area = !string.IsNullOrWhiteSpace(item.AreaDefault) ? item.AreaDefault : "Operaciones",
                         Puesto = !string.IsNullOrWhiteSpace(item.PuestoDefault) ? item.PuestoDefault : "6-Operador de almacen",
-                        TurnoNombre = !string.IsNullOrWhiteSpace(item.TurnoDefault) ? item.TurnoDefault : "Diurno",
+                        TurnoNombre = turnoCand,
                         HoraEntrada = hEntradaCand,
                         HoraSalida = hSalidaCand,
-                        TiempoComida = !string.IsNullOrWhiteSpace(item.TiempoComidaDefault) ? item.TiempoComidaDefault : "1.00",
+                        TiempoComida = comidaCand,
                         VtcoTrasp = item.VtcoTraspDefault,
                         VtcoAlim = item.VtcoAlimDefault,
                         BonoBnc = item.BonoBncDefault,
@@ -1825,6 +1860,7 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
 
             // 1. Consultar colaboradores que ya tienen turno/horario activo (incluyendo del día anterior que siguen en horario) o Vacaciones/Subsidios activos para esta fecha
             DateTime fechaRefPlantilla = (fechaSeleccionada ?? DateTime.Today).Date;
+            await CargarProgramacionTurnosFechaAsync(fechaRefPlantilla);
             List<Modelo.ClasesGenericas.MovimientoPersonalDiarioDto> listaTurnosYAusencias = await RefrescarTurnosOcupadosFechaBd(fechaRefPlantilla);
 
             var bloqueosVacSubAll = ConstruirBloqueosVacacionesSubsidios(listaTurnosYAusencias, fechaRefPlantilla);
@@ -1846,8 +1882,12 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                         ? item.ClienteDefault 
                         : (NombresMisClientes.FirstOrDefault() ?? operacionesList.FirstOrDefault(o => !string.Equals(o.nombre, "Administración", StringComparison.OrdinalIgnoreCase))?.nombre ?? "General");
 
+                    string turnoCand = !string.IsNullOrWhiteSpace(item.TurnoDefault) ? item.TurnoDefault : "Diurno";
                     string hEntradaCand = !string.IsNullOrWhiteSpace(item.HoraEntradaDefault) ? item.HoraEntradaDefault : "06:00";
                     string hSalidaCand = !string.IsNullOrWhiteSpace(item.HoraSalidaDefault) ? item.HoraSalidaDefault : "14:00";
+                    string comidaCand = !string.IsNullOrWhiteSpace(item.TiempoComidaDefault) ? item.TiempoComidaDefault : "1.00";
+                    int opDefId = ResolverOperacionIdCliente(clienteDefault);
+                    ResolverHorarioProgramadoColaborador(opDefId, item.IdEmpleado, item.CodigoEmpleado, item.NombreEmpleado, fechaRefPlantilla, ref turnoCand, ref hEntradaCand, ref hSalidaCand, ref comidaCand);
 
                     // REGLA DE NEGOCIO: Si el colaborador aún está en horario activo (del día anterior o mismo día) o ya tiene turno en otro cliente, NO cargarlo
                     if (EvaluarExclusionPorHorarioActivo(
@@ -1892,10 +1932,10 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                         Cliente = clienteDefault,
                         Area = !string.IsNullOrWhiteSpace(item.AreaDefault) ? item.AreaDefault : "Operaciones",
                         Puesto = !string.IsNullOrWhiteSpace(item.PuestoDefault) ? item.PuestoDefault : "6-Operador de almacen",
-                        TurnoNombre = !string.IsNullOrWhiteSpace(item.TurnoDefault) ? item.TurnoDefault : "Diurno",
+                        TurnoNombre = turnoCand,
                         HoraEntrada = hEntradaCand,
                         HoraSalida = hSalidaCand,
-                        TiempoComida = !string.IsNullOrWhiteSpace(item.TiempoComidaDefault) ? item.TiempoComidaDefault : "1.00",
+                        TiempoComida = comidaCand,
                         VtcoTrasp = item.VtcoTraspDefault,
                         VtcoAlim = item.VtcoAlimDefault,
                         BonoBnc = item.BonoBncDefault,
@@ -3513,7 +3553,8 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
             if (!item.Asistio) return;
             if (string.IsNullOrWhiteSpace(nuevaEntrada)) nuevaEntrada = "06:00";
             item.HoraEntrada = NormalizarFormatoHora(nuevaEntrada);
-            item.TurnoNombre = DeterminarTurnoSegunLeyNicaragua(item.HoraEntrada, item.HoraSalida);
+            item.TurnoNombre = DeterminarTurnoRespetandoBaseNocturna(item);
+            if (item.CodigoEmpleado > 0) edicionesHorarioHePorEmpleado.Remove(item.CodigoEmpleado);
             AplicarReglasViaticosEnMemoria(item);
             item.Modificado = true;
             ValidarConflictosHorarios(out _);
@@ -3525,7 +3566,8 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
             if (!item.Asistio) return;
             if (string.IsNullOrWhiteSpace(nuevaSalida)) nuevaSalida = "14:00";
             item.HoraSalida = NormalizarFormatoHora(nuevaSalida);
-            item.TurnoNombre = DeterminarTurnoSegunLeyNicaragua(item.HoraEntrada, item.HoraSalida);
+            item.TurnoNombre = DeterminarTurnoRespetandoBaseNocturna(item);
+            if (item.CodigoEmpleado > 0) edicionesHorarioHePorEmpleado.Remove(item.CodigoEmpleado);
             AplicarReglasViaticosEnMemoria(item);
             item.Modificado = true;
             ValidarConflictosHorarios(out _);
@@ -3751,10 +3793,17 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
         protected async Task AbrirEditorHorario(EmpleadoJornadaItem item)
         {
             var seleccionados = empleadosJornada.Where(x => x.Seleccionado).ToList();
+            int opId = ResolverOperacionIdCliente(item.Cliente);
+            var progItem = ObtenerProgramacionTurnoColaborador(opId, item.IdEmpleado, item.CodigoEmpleado, item.NombreEmpleado);
+
             var parameters = new DialogParameters
             {
                 ["CodigoEmpleado"] = item.CodigoEmpleado,
                 ["NombreEmpleado"] = item.NombreEmpleado,
+                ["ClienteNombre"] = item.Cliente ?? string.Empty,
+                ["TurnoProgramado"] = progItem?.Turno,
+                ["EntradaProgramada"] = progItem?.HoraEntrada,
+                ["SalidaProgramada"] = progItem?.HoraSalida,
                 ["TurnoInicial"] = item.TurnoNombre,
                 ["EntradaInicial"] = item.HoraEntrada,
                 ["SalidaInicial"] = item.HoraSalida,
@@ -3767,8 +3816,13 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
             if (!result.Canceled && result.Data is DialogEditarHorario.ResultadoEdicionHorario data)
             {
                 item.TurnoNombre = data.TurnoNombre;
-                item.HoraEntrada = data.HoraEntrada;
-                item.HoraSalida = data.HoraSalida;
+                item.HoraEntrada = NormalizarFormatoHora(data.HoraEntrada);
+                item.HoraSalida = NormalizarFormatoHora(data.HoraSalida);
+                if (!string.IsNullOrWhiteSpace(data.TiempoComidaSugerido))
+                {
+                    item.TiempoComida = data.TiempoComidaSugerido;
+                }
+                if (item.CodigoEmpleado > 0) edicionesHorarioHePorEmpleado.Remove(item.CodigoEmpleado);
                 AplicarReglasViaticosEnMemoria(item);
                 item.Modificado = true;
 
@@ -3777,15 +3831,21 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                     foreach (var s in seleccionados)
                     {
                         s.TurnoNombre = data.TurnoNombre;
-                        s.HoraEntrada = data.HoraEntrada;
-                        s.HoraSalida = data.HoraSalida;
+                        s.HoraEntrada = NormalizarFormatoHora(data.HoraEntrada);
+                        s.HoraSalida = NormalizarFormatoHora(data.HoraSalida);
+                        if (!string.IsNullOrWhiteSpace(data.TiempoComidaSugerido))
+                        {
+                            s.TiempoComida = data.TiempoComidaSugerido;
+                        }
+                        if (s.CodigoEmpleado > 0) edicionesHorarioHePorEmpleado.Remove(s.CodigoEmpleado);
                         AplicarReglasViaticosEnMemoria(s);
                         s.Modificado = true;
                     }
                 }
 
+                ValidarConflictosHorarios(out _);
                 ActualizarGruposConsolidados();
-                _snackbar.Add($"Horario actualizado ({data.TurnoNombre} {data.HoraEntrada} - {data.HoraSalida})", Severity.Success);
+                _snackbar.Add($"Horario actualizado ({data.TurnoNombre} {item.HoraEntrada} - {item.HoraSalida})", Severity.Success);
             }
         }
 
@@ -5681,6 +5741,223 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
             return sb.ToString().Normalize(System.Text.NormalizationForm.FormC);
         }
 
+        private static DateTime ObtenerLunesSemana(DateTime fecha)
+        {
+            int diff = (7 + (fecha.DayOfWeek - DayOfWeek.Monday)) % 7;
+            return fecha.AddDays(-diff).Date;
+        }
+
+        protected async Task CargarProgramacionTurnosFechaAsync(DateTime fecha, List<int>? opsAdicionales = null)
+        {
+            try
+            {
+                DateTime lunesBase = ObtenerLunesSemana(fecha);
+                if (fechaSemanaProgramacionCache != fecha.Date)
+                {
+                    programacionTurnosCachePorOp.Clear();
+                    fechaSemanaProgramacionCache = fecha.Date;
+                }
+
+                var opsIds = new HashSet<int>();
+                if (selectedOperacionId.HasValue && selectedOperacionId.Value > 0)
+                    opsIds.Add(selectedOperacionId.Value);
+
+                if (opsAdicionales != null)
+                {
+                    foreach (var op in opsAdicionales.Where(x => x > 0))
+                        opsIds.Add(op);
+                }
+
+                foreach (var cli in NombresMisClientes)
+                {
+                    int idCli = ResolverOperacionIdCliente(cli);
+                    if (idCli > 0) opsIds.Add(idCli);
+                }
+
+                foreach (var cliJ in empleadosJornada.Select(e => e.Cliente).Where(c => !string.IsNullOrWhiteSpace(c)).Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    int idJ = ResolverOperacionIdCliente(cliJ);
+                    if (idJ > 0) opsIds.Add(idJ);
+                }
+
+                if (operacionesList.Any(o => o.id == 27))
+                    opsIds.Add(27);
+
+                foreach (var opId in opsIds)
+                {
+                    if (programacionTurnosCachePorOp.ContainsKey(opId)) continue;
+
+                    // Para operaciones Dom-Sáb (ej. CBC Pepsi 27), el domingo pertenece a la rotación que inicia lunes (fecha + 1)
+                    DateTime fechaConsulta = (fecha.DayOfWeek == DayOfWeek.Sunday && (opId == 27 || opId == 28))
+                        ? fecha.AddDays(1).Date
+                        : lunesBase;
+
+                    var res = await _mediator.Send(new GetProgramacionTurnosQuery(fechaConsulta, opId));
+                    var lista = (res != null && !res.Respuesta.ExisteError && res.Model != null)
+                        ? res.Model.ToList()
+                        : new List<ProgramacionTurnoDto>();
+
+                    if (!lista.Any() && fechaConsulta != lunesBase)
+                    {
+                        var resFallback = await _mediator.Send(new GetProgramacionTurnosQuery(lunesBase, opId));
+                        if (resFallback != null && !resFallback.Respuesta.ExisteError && resFallback.Model != null)
+                        {
+                            lista = resFallback.Model.ToList();
+                        }
+                    }
+
+                    programacionTurnosCachePorOp[opId] = lista;
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Aviso: no se pudo consultar programación semanal de turnos: {ex.Message}");
+            }
+        }
+
+        protected ProgramacionTurnoDto? ObtenerProgramacionTurnoColaborador(int opId, int idEmpleado, int codigoEmpleado, string? nombreEmpleado)
+        {
+            if (opId <= 0 || !programacionTurnosCachePorOp.TryGetValue(opId, out var lista) || lista == null || !lista.Any())
+                return null;
+
+            int odooId = idEmpleado;
+            if (odooId <= 0 && codigoEmpleado > 0)
+            {
+                odooId = catalogoEmpleadosOdoo.FirstOrDefault(o => o.CodigoEmpleado == codigoEmpleado)?.Id
+                    ?? miPlantillaPersonal.FirstOrDefault(p => p.CodigoEmpleado == codigoEmpleado && p.IdEmpleado > 0)?.IdEmpleado
+                    ?? 0;
+            }
+
+            if (odooId > 0)
+            {
+                var porId = lista.FirstOrDefault(p => p.EmpleadoId == odooId && !string.IsNullOrWhiteSpace(p.Turno));
+                if (porId != null) return porId;
+            }
+
+            if (!string.IsNullOrWhiteSpace(nombreEmpleado))
+            {
+                string nomBuscado = QuitarAcentosTextoHe(nombreEmpleado).Trim();
+                var porNombre = lista.FirstOrDefault(p =>
+                    !string.IsNullOrWhiteSpace(p.Turno)
+                    && !string.IsNullOrWhiteSpace(p.NombreCompleto)
+                    && string.Equals(QuitarAcentosTextoHe(p.NombreCompleto).Trim(), nomBuscado, StringComparison.OrdinalIgnoreCase));
+                if (porNombre != null) return porNombre;
+            }
+
+            return null;
+        }
+
+        protected static (string Entrada, string Salida) ObtenerHorarioDefaultTurnoOperacion(int opId, string turno, DateTime fecha)
+        {
+            bool esNoct = turno.Contains("Noct", StringComparison.OrdinalIgnoreCase)
+                          || turno.Contains("Noche", StringComparison.OrdinalIgnoreCase)
+                          || (opId == 27 && turno.Contains("Tarde", StringComparison.OrdinalIgnoreCase));
+
+            if (opId == 27)
+            {
+                if (esNoct) return ("14:30", "22:30");
+                return fecha.DayOfWeek == DayOfWeek.Saturday ? ("07:00", "12:00") : ("07:00", "16:36");
+            }
+            if (opId == 28)
+            {
+                return esNoct ? ("15:00", "22:00") : ("07:00", "16:00");
+            }
+            if (esNoct) return ("22:00", "06:00");
+            if (turno.Contains("Tarde", StringComparison.OrdinalIgnoreCase) || turno.Contains("Mixto", StringComparison.OrdinalIgnoreCase))
+                return ("14:00", "22:00");
+            return ("07:00", "16:00");
+        }
+
+        protected void ResolverHorarioProgramadoColaborador(
+            int opId,
+            int idEmpleado,
+            int codigoEmpleado,
+            string? nombreEmpleado,
+            DateTime fecha,
+            ref string turnoCand,
+            ref string hEntradaCand,
+            ref string hSalidaCand,
+            ref string comidaCand)
+        {
+            var prog = ObtenerProgramacionTurnoColaborador(opId, idEmpleado, codigoEmpleado, nombreEmpleado);
+            if (prog == null || string.IsNullOrWhiteSpace(prog.Turno))
+                return;
+
+            bool esNoct = prog.Turno.Contains("Noct", StringComparison.OrdinalIgnoreCase)
+                          || prog.Turno.Contains("Noche", StringComparison.OrdinalIgnoreCase);
+
+            turnoCand = esNoct ? "Nocturno" : (prog.Turno.Contains("Tarde", StringComparison.OrdinalIgnoreCase) ? "Mixto" : "Diurno");
+            var def = ObtenerHorarioDefaultTurnoOperacion(opId, turnoCand, fecha);
+
+            hEntradaCand = !string.IsNullOrWhiteSpace(prog.HoraEntrada) ? NormalizarFormatoHora(prog.HoraEntrada) : def.Entrada;
+            hSalidaCand = !string.IsNullOrWhiteSpace(prog.HoraSalida) ? NormalizarFormatoHora(prog.HoraSalida) : def.Salida;
+
+            // En CBC Pepsi el turno Diurno del sábado es 07:00 - 12:00 (5.00h sin almuerzo)
+            if (opId == 27 && !esNoct && fecha.DayOfWeek == DayOfWeek.Saturday && hSalidaCand == "16:36")
+            {
+                hSalidaCand = "12:00";
+                comidaCand = "0.00";
+            }
+            else if (string.IsNullOrWhiteSpace(comidaCand) || comidaCand == "0.00")
+            {
+                comidaCand = "1.00";
+            }
+        }
+
+        protected (bool EsNocturnoBase, bool TieneProgramacionNocturna, string HoraIniNoct, string HoraFinNoct) ObtenerInfoTurnoBaseColaborador(EmpleadoJornadaItem emp, DateTime fecha)
+        {
+            int opId = ResolverOperacionIdCliente(emp.Cliente);
+            var prog = ObtenerProgramacionTurnoColaborador(opId, emp.IdEmpleado, emp.CodigoEmpleado, emp.NombreEmpleado);
+
+            bool progEsNoct = prog != null
+                && !string.IsNullOrWhiteSpace(prog.Turno)
+                && (prog.Turno.Contains("Noct", StringComparison.OrdinalIgnoreCase)
+                    || prog.Turno.Contains("Noche", StringComparison.OrdinalIgnoreCase));
+
+            var defNoct = ObtenerHorarioDefaultTurnoOperacion(opId, "Nocturno", fecha);
+            string hIniNoct = progEsNoct && !string.IsNullOrWhiteSpace(prog?.HoraEntrada)
+                ? NormalizarFormatoHora(prog!.HoraEntrada)
+                : defNoct.Entrada;
+            string hFinNoct = progEsNoct && !string.IsNullOrWhiteSpace(prog?.HoraSalida)
+                ? NormalizarFormatoHora(prog!.HoraSalida)
+                : defNoct.Salida;
+
+            string turnoNorm = QuitarAcentosTextoHe(emp.TurnoNombre).ToLowerInvariant();
+            string obsNorm = QuitarAcentosTextoHe(emp.Observaciones).ToLowerInvariant();
+
+            bool turnoDiceNoct = turnoNorm.Contains("noct") || turnoNorm.Contains("noche");
+            bool obsDiceNoct = (obsNorm.Contains("turno noche") || obsNorm.Contains("turno noct")) && !obsNorm.Contains("turno dia");
+            bool obsDiceDia = obsNorm.Contains("turno dia") || obsNorm.Contains("turno diurno");
+
+            string hEntNorm = NormalizarFormatoHora(emp.HoraEntrada);
+            string hSalNorm = NormalizarFormatoHora(emp.HoraSalida);
+            bool esHorarioDiurnoEstandarPepsi = opId == 27 && hEntNorm == "07:00" && hSalNorm == "16:36";
+
+            bool esNoctBase = turnoDiceNoct
+                              || obsDiceNoct
+                              || (progEsNoct && !obsDiceDia && !esHorarioDiurnoEstandarPepsi);
+
+            return (esNoctBase, progEsNoct, hIniNoct, hFinNoct);
+        }
+
+        protected string DeterminarTurnoRespetandoBaseNocturna(EmpleadoJornadaItem item)
+        {
+            DateTime fRef = (fechaSeleccionada ?? DateTime.Today).Date;
+            var info = ObtenerInfoTurnoBaseColaborador(item, fRef);
+            if (info.EsNocturnoBase)
+            {
+                return "Nocturno";
+            }
+
+            int opId = ResolverOperacionIdCliente(item.Cliente);
+            if ((opId == 27 || opId == 28) && TimeSpan.TryParse(NormalizarFormatoHora(item.HoraEntrada), out var tsEnt) && tsEnt.TotalMinutes >= 780)
+            {
+                return "Nocturno";
+            }
+
+            return DeterminarTurnoSegunLeyNicaragua(item.HoraEntrada, item.HoraSalida);
+        }
+
         protected (decimal HorasExtras, decimal TopeOrdinario, decimal HorasNetas, string HoraInicioExtra, string HoraFinExtra, string ReglaResumen) CalcularHorasExtrasSegunRegla(EmpleadoJornadaItem? emp, DateTime fecha)
         {
             if (emp == null || !emp.Asistio || string.Equals(emp.TurnoNombre, "Ausente", StringComparison.OrdinalIgnoreCase))
@@ -5724,7 +6001,12 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
             string puestoClean = QuitarAcentosTextoHe(emp.Puesto).ToLowerInvariant();
             string turnoClean = QuitarAcentosTextoHe(emp.TurnoNombre).ToLowerInvariant();
 
-            bool esNocturno = turnoClean.Contains("noct") || turnoClean.Contains("noche") || (tEnt.Hours >= 18 && tSal < tEnt);
+            var infoNoctBase = ObtenerInfoTurnoBaseColaborador(emp, fecha);
+            bool esNocturno = infoNoctBase.EsNocturnoBase
+                              || turnoClean.Contains("noct")
+                              || turnoClean.Contains("noche")
+                              || ((opId == 27 || opId == 28) && tEnt.TotalMinutes >= 780)
+                              || (tEnt.Hours >= 18 && tSal < tEnt);
             bool esMixto = !esNocturno && (turnoClean.Contains("mixt") || (tEnt.Hours >= 13 && tEnt.Hours < 18 && horasBrutas <= 8.5m));
 
             // Buscar regla activa en admon.tbl_bs_asignacion_jornadas_cliente (priorizando coincidencia de Área específica)
@@ -5795,6 +6077,71 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                     || areaClean.Contains("recepcion mercaderia")
                     || ((areaClean.Contains("proyectos 4") || areaClean.Contains("proyectos especiales")) && (hEntStr == "08:00" || hEntStr == "07:30"))
                     || (areaClean.Contains("transporte") && hEntStr == "07:30" && fecha.DayOfWeek != DayOfWeek.Saturday));
+
+            // REGLA TURNO NOCTURNO + APOYO POR LA MAÑANA (ej. CBC Pepsi Nocturno 14:30-22:30 enviado en la mañana):
+            // El turno de la noche es el Normal (7.00h netas = 8.00h eq) y el turno de la mañana es el que cuenta como Horas Extras.
+            if (infoNoctBase.EsNocturnoBase
+                && !(fecha.DayOfWeek == DayOfWeek.Sunday && domingo100)
+                && TimeSpan.TryParse(infoNoctBase.HoraIniNoct, out var tIniNoctCfg)
+                && TimeSpan.TryParse(infoNoctBase.HoraFinNoct, out var tFinNoctCfg))
+            {
+                double durNoctCfgHrs = (tFinNoctCfg - tIniNoctCfg).TotalHours;
+                if (durNoctCfgHrs <= 0) durNoctCfgHrs += 24.0;
+                decimal topeNoctCfg = (opId == 27 || opId == 28)
+                    ? 7.00m
+                    : Math.Clamp(Math.Round((decimal)durNoctCfgHrs - (durNoctCfgHrs > 7.5 ? 1.0m : 0.0m), 2), 6.00m, 8.00m);
+
+                // ¿Entró por la mañana antes de su hora de entrada del turno nocturno?
+                if (tEnt < (tIniNoctCfg - TimeSpan.FromMinutes(20)))
+                {
+                    double salEfectivaMin = tSal <= tEnt ? tSal.TotalMinutes + 1440.0 : tSal.TotalMinutes;
+                    double iniNoctMin = tIniNoctCfg.TotalMinutes;
+                    double finNoctMin = tFinNoctCfg <= tIniNoctCfg ? tFinNoctCfg.TotalMinutes + 1440.0 : tFinNoctCfg.TotalMinutes;
+
+                    // Caso 1: Registro continuo Mañana + Noche (ej. 07:00 a 22:30 o 09:30 a 22:30)
+                    if (salEfectivaMin >= iniNoctMin + 120.0)
+                    {
+                        string hFinExtraManana = (salEfectivaMin > finNoctMin + 15.0)
+                            ? hSalStr
+                            : infoNoctBase.HoraIniNoct;
+                        string resumenNoctManana = $"Nocturno ({infoNoctBase.HoraIniNoct}-{infoNoctBase.HoraFinNoct}) • Extra Mañana ({hEntStr}-{hFinExtraManana})";
+
+                        if (emp.CodigoEmpleado > 0 && edicionesHorarioHePorEmpleado.TryGetValue(emp.CodigoEmpleado, out var edNoctMan)
+                            && string.Equals(edNoctMan.HoraBaseJornada, claveJornadaActual, StringComparison.OrdinalIgnoreCase))
+                        {
+                            return (edNoctMan.Horas, topeNoctCfg, horasNetas, edNoctMan.HoraIni, edNoctMan.HoraFin, resumenNoctManana);
+                        }
+
+                        decimal heManana = Math.Round(Math.Max(0m, horasNetas - topeNoctCfg), 2);
+                        if (heManana < 0.25m)
+                            return (0m, topeNoctCfg, horasNetas, infoNoctBase.HoraIniNoct, infoNoctBase.HoraIniNoct, $"Nocturno ({infoNoctBase.HoraIniNoct}-{infoNoctBase.HoraFinNoct})");
+
+                        return (heManana, topeNoctCfg, horasNetas, hEntStr, hFinExtraManana, resumenNoctManana);
+                    }
+
+                    // Caso 2: Registro separado solo por la mañana (ej. 07:00 a 14:30) de un colaborador de Turno Nocturno
+                    bool tieneFilaNocturnaMismoDia = emp.CodigoEmpleado > 0 && empleadosJornada.Any(otro =>
+                        !ReferenceEquals(otro, emp)
+                        && otro.Asistio
+                        && otro.CodigoEmpleado == emp.CodigoEmpleado
+                        && TimeSpan.TryParse(NormalizarFormatoHora(otro.HoraEntrada), out var tOtroEnt)
+                        && tOtroEnt.TotalMinutes >= (iniNoctMin - 45.0));
+
+                    if (salEfectivaMin <= iniNoctMin + 45.0
+                        && (tieneFilaNocturnaMismoDia || infoNoctBase.TieneProgramacionNocturna || turnoClean.Contains("noct") || turnoClean.Contains("noche")))
+                    {
+                        string resumenSoloManana = $"Extra Mañana ({hEntStr}-{hSalStr}) • Base Nocturno";
+                        if (emp.CodigoEmpleado > 0 && edicionesHorarioHePorEmpleado.TryGetValue(emp.CodigoEmpleado, out var edSoloMan)
+                            && string.Equals(edSoloMan.HoraBaseJornada, claveJornadaActual, StringComparison.OrdinalIgnoreCase))
+                        {
+                            return (edSoloMan.Horas, 0.00m, horasNetas, edSoloMan.HoraIni, edSoloMan.HoraFin, resumenSoloManana);
+                        }
+
+                        decimal heSoloManana = horasNetas >= 0.25m ? horasNetas : 0m;
+                        return (heSoloManana, 0.00m, horasNetas, hEntStr, hSalStr, resumenSoloManana);
+                    }
+                }
+            }
 
             if (fecha.DayOfWeek == DayOfWeek.Sunday && domingo100)
             {

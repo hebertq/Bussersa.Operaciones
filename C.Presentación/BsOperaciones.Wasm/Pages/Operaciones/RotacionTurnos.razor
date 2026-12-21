@@ -117,12 +117,31 @@
                         <MudItem xs="12" md="@GetColumnWidth()">
                             <MudCard Elevation="3" Class="h-100" Style="@GetShiftCardStyle(index)">
                                 <!-- Shift Header -->
-                                <div style="@GetShiftHeaderStyle(index)" class="d-flex align-center justify-between">
-                                    <div class="d-flex align-center gap-3">
-                                        <MudIcon Icon="@GetShiftIcon(index)" Style="@GetShiftIconStyle(index)" />
-                                        <div>
-                                            <MudText Typo="Typo.subtitle1" Style="font-weight: 700; font-family: 'Outfit', sans-serif;">@GetShiftTitle(index)</MudText>
-                                            <MudText Typo="Typo.caption" Style="opacity: 0.85;">@GetShiftSubtitle(index)</MudText>
+                                <div style="@GetShiftHeaderStyle(index)" class="d-flex flex-column gap-2">
+                                    <div class="d-flex align-center justify-between">
+                                        <div class="d-flex align-center gap-3">
+                                            <MudIcon Icon="@GetShiftIcon(index)" Style="@GetShiftIconStyle(index)" />
+                                            <div>
+                                                <MudText Typo="Typo.subtitle1" Style="font-weight: 700; font-family: 'Outfit', sans-serif;">@GetShiftTitle(index)</MudText>
+                                                <MudText Typo="Typo.caption" Style="opacity: 0.85;">@GetShiftSubtitle(index) • @GetShiftEntrada(index) - @GetShiftSalida(index)</MudText>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <!-- Horario de Entrada y Salida del Turno -->
+                                    <div class="d-flex align-center gap-2 pa-2" style="background: rgba(255,255,255,0.72); border-radius: 10px; border: 1px solid rgba(148,163,184,0.35);">
+                                        <div style="flex: 1;">
+                                            <label style="display:block; font-size: 0.68rem; font-weight: 700; color: #475569; margin-bottom: 2px;">HORA ENTRADA</label>
+                                            <input type="time"
+                                                   value="@GetShiftEntrada(index)"
+                                                   @onchange="@((ChangeEventArgs e) => SetShiftEntrada(index, e.Value?.ToString()))"
+                                                   style="width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 6px; font-size: 0.84rem; font-weight: 600; color: #1e293b; background: #ffffff;" />
+                                        </div>
+                                        <div style="flex: 1;">
+                                            <label style="display:block; font-size: 0.68rem; font-weight: 700; color: #475569; margin-bottom: 2px;">HORA SALIDA</label>
+                                            <input type="time"
+                                                   value="@GetShiftSalida(index)"
+                                                   @onchange="@((ChangeEventArgs e) => SetShiftSalida(index, e.Value?.ToString()))"
+                                                   style="width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 6px; font-size: 0.84rem; font-weight: 600; color: #1e293b; background: #ffffff;" />
                                         </div>
                                     </div>
                                 </div>
