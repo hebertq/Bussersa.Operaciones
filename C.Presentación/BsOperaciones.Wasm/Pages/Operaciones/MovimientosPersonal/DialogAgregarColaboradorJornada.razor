@@ -65,6 +65,16 @@
                         </MudAlert>
                     </MudItem>
                 }
+                else if (!EsModoPlantilla && TieneCruceConHorarioActivo(out string detalleCruceActivo))
+                {
+                    <MudItem xs="12">
+                        <MudAlert Severity="Severity.Error" Dense="true" Class="py-2 px-3" Variant="Variant.Filled" Icon="@Icons.Material.Filled.Schedule">
+                            <MudText Typo="Typo.caption">
+                                <b>Colaborador aún en horario activo:</b> @detalleCruceActivo
+                            </MudText>
+                        </MudAlert>
+                    </MudItem>
+                }
                 else if (!EsModoPlantilla && YaExisteEnJornada)
                 {
                     <MudItem xs="12">
@@ -245,8 +255,8 @@
         </MudButton>
         <MudButton OnClick="Agregar" 
                    Variant="Variant.Filled" 
-                   Color="@(EsModoPlantilla && YaExisteEnPlantilla ? Color.Error : Color.Primary)" 
-                   Disabled="@(guardando || (EsModoPlantilla && YaExisteEnPlantilla))"
+                   Color="@((EsModoPlantilla && YaExisteEnPlantilla) || (!EsModoPlantilla && TieneCruceConHorarioActivo(out _)) ? Color.Error : Color.Primary)" 
+                   Disabled="@(guardando || (EsModoPlantilla && YaExisteEnPlantilla) || (!EsModoPlantilla && TieneCruceConHorarioActivo(out _)))"
                    StartIcon="@(guardando ? null : Icons.Material.Filled.PersonAdd)">
             @if (guardando)
             {
@@ -277,8 +287,89 @@
     [Parameter] public string TextoBusquedaInicial { get; set; } = string.Empty;
     [Parameter] public List<SupervisorPlantillaItemDto> PlantillaExistente { get; set; } = new();
     [Parameter] public List<EmpleadoJornadaItem> JornadaExistente { get; set; } = new();
+    [Parameter] public List<MovimientoPersonalDiarioDto> TurnosOcupadosBd { get; set; } = new();
+    [Parameter] public DateTime FechaJornada { get; set; } = DateTime.Today;
     [Parameter] public string TipoEmpleadoInicial { get; set; } = "Permanente";
     [Parameter] public bool EsModoPlantilla { get; set; } = false;
+
+    private static bool TryParseHoraDlg(string? str, out TimeSpan time)
+    {
+        time = TimeSpan.Zero;
+        if (string.IsNullOrWhiteSpace(str) || str.Trim() == "--:--") return false;
+        if (TimeSpan.TryParse(str.Trim(), out time)) return true;
+        if (DateTime.TryParse(str.Trim(), out var dt)) { time = dt.TimeOfDay; return true; }
+        return false;
+    }
+
+    private bool TieneCruceConHorarioActivo(out string detalle)
+    {
+        detalle = string.Empty;
+        if (EsModoPlantilla || (CodigoEmpleado <= 0 && IdEmpleado <= 0))
+            return false;
+
+        DateTime fDestino = (FechaJornada.Year > 1900 ? FechaJornada : DateTime.Today).Date;
+        if (!TryParseHoraDlg(HoraEntrada, out var tCandIn) || !TryParseHoraDlg(HoraSalida, out var tCandOut))
+            return false;
+
+        DateTime sCand = fDestino.Add(tCandIn);
+        DateTime eCand = tCandOut <= tCandIn ? fDestino.AddDays(1).Add(tCandOut) : fDestino.Add(tCandOut);
+
+        if (TurnosOcupadosBd != null)
+        {
+            foreach (var t in TurnosOcupadosBd.Where(x =>
+                x.Asistio &&
+                !string.IsNullOrWhiteSpace(x.HoraEntrada) &&
+                x.HoraEntrada != "--:--" &&
+                ((CodigoEmpleado > 0 && x.CodigoEmpleado == CodigoEmpleado) ||
+                 (CodigoEmpleado <= 0 && IdEmpleado > 0 && x.IdEmpleado == IdEmpleado))))
+            {
+                DateTime fTurno = t.Fecha.Year > 1900 ? t.Fecha.Date : fDestino;
+                string cli = string.IsNullOrWhiteSpace(t.Cliente) ? "Operaciones" : t.Cliente.Trim();
+
+                if (string.Equals(t.Observaciones, "EN_HORARIO_ABIERTO", StringComparison.OrdinalIgnoreCase) ||
+                    !TryParseHoraDlg(t.HoraSalida, out var tOut))
+                {
+                    detalle = $"#{CodigoEmpleado} {NombreEmpleado} tiene un turno abierto desde el {fTurno:dd/MM} a las {t.HoraEntrada} sin hora de salida en {cli}.";
+                    return true;
+                }
+
+                if (!TryParseHoraDlg(t.HoraEntrada, out var tIn))
+                    continue;
+
+                DateTime sExist = fTurno.Add(tIn);
+                DateTime eExist = tOut <= tIn ? fTurno.AddDays(1).Add(tOut) : fTurno.Add(tOut);
+
+                if (sCand < eExist && sExist < eCand)
+                {
+                    detalle = $"#{CodigoEmpleado} {NombreEmpleado} aún tiene turno activo del {sExist:dd/MM HH:mm} al {eExist:dd/MM HH:mm} en {cli}, el cual se cruza con {HoraEntrada} - {HoraSalida}.";
+                    return true;
+                }
+            }
+        }
+
+        if (JornadaExistente != null)
+        {
+            foreach (var j in JornadaExistente.Where(x =>
+                x.Asistio &&
+                ((CodigoEmpleado > 0 && x.CodigoEmpleado == CodigoEmpleado) ||
+                 (CodigoEmpleado <= 0 && IdEmpleado > 0 && x.IdEmpleado == IdEmpleado))))
+            {
+                if (!TryParseHoraDlg(j.HoraEntrada, out var jIn) || !TryParseHoraDlg(j.HoraSalida, out var jOut))
+                    continue;
+
+                DateTime sMem = fDestino.Add(jIn);
+                DateTime eMem = jOut <= jIn ? fDestino.AddDays(1).Add(jOut) : fDestino.Add(jOut);
+                if (sCand < eMem && sMem < eCand)
+                {
+                    string cliMem = string.IsNullOrWhiteSpace(j.Cliente) ? "Operaciones" : j.Cliente.Trim();
+                    detalle = $"#{CodigoEmpleado} {NombreEmpleado} ya está en la grilla del {fDestino:dd/MM} de {j.HoraEntrada} a {j.HoraSalida} en {cliMem}, cruzándose con {HoraEntrada} - {HoraSalida}.";
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
 
     private bool YaExisteEnPlantilla => PlantillaExistente.Any(p => 
         (CodigoEmpleado > 0 && p.CodigoEmpleado == CodigoEmpleado) || 
@@ -571,7 +662,6 @@
     private void Agregar()
     {
         if (guardando) return;
-        guardando = true;
         if (string.IsNullOrWhiteSpace(NombreEmpleado))
         {
             _snackbar.Add("Ingrese el nombre del colaborador.", Severity.Warning);
@@ -589,6 +679,14 @@
             _snackbar.Add($"⚠️ El colaborador #{CodigoEmpleado} {NombreEmpleado} ya se encuentra registrado en tu personal.", Severity.Error);
             return;
         }
+
+        if (!EsModoPlantilla && TieneCruceConHorarioActivo(out string msgCruceActivo))
+        {
+            _snackbar.Add($"⏰ No se puede agregar porque sigue en horario activo: {msgCruceActivo}", Severity.Warning, c => c.VisibleStateDuration = 10000);
+            return;
+        }
+
+        guardando = true;
 
         ClienteOrigenNomina = LimpiarTextoOdoo(ClienteOrigenNomina);
 

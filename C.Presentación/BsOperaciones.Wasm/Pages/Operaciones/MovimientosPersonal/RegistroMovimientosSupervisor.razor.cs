@@ -988,6 +988,7 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
             if (!fechaSeleccionada.HasValue) fechaSeleccionada = DateTime.Today;
             fechaSeleccionada = fechaSeleccionada.Value.AddDays(dias);
             activeTabIndex = 0;
+            excluidosHorarioRecientes.Clear();
             await CargarJornadaActual();
         }
 
@@ -995,6 +996,7 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
         {
             fechaSeleccionada = nuevaFecha;
             activeTabIndex = 0;
+            excluidosHorarioRecientes.Clear();
             await CargarJornadaActual();
         }
 
@@ -1190,6 +1192,11 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                 else
                 {
                     empleadosJornada.Clear();
+                }
+
+                if (exitoBd)
+                {
+                    await RefrescarTurnosOcupadosFechaBd((fechaSeleccionada ?? DateTime.Today).Date);
                 }
 
                 ValidarConflictosHorarios(out _);
@@ -1646,25 +1653,12 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
 
             try
             {
-                // 1. Consultar colaboradores que ya tienen turno/horario registrado o Vacaciones/Subsidios activos para esta fecha
+                // 1. Consultar colaboradores que ya tienen turno/horario activo (incluyendo del día anterior que siguen en horario) o Vacaciones/Subsidios activos para esta fecha
                 DateTime fechaRefCarga = (fechaSeleccionada ?? DateTime.Today).Date;
-                Dictionary<int, Modelo.ClasesGenericas.MovimientoPersonalDiarioDto> turnosOcupados = new();
-                List<Modelo.ClasesGenericas.MovimientoPersonalDiarioDto> listaTurnosYAusenciasBd = new();
-                try
-                {
-                    var respTurnos = await _odooService.GetTurnosOcupadosFecha(fechaRefCarga);
-                    if (respTurnos?.Model != null && respTurnos.Model.Any())
-                    {
-                        listaTurnosYAusenciasBd = respTurnos.Model.ToList();
-                        turnosOcupados = listaTurnosYAusenciasBd
-                            .Where(t => t.Asistio && t.CodigoEmpleado > 0 && !string.IsNullOrWhiteSpace(t.HoraEntrada) && t.HoraEntrada != "--:--")
-                            .GroupBy(t => t.CodigoEmpleado)
-                            .ToDictionary(g => g.Key, g => g.First());
-                    }
-                }
-                catch { }
+                List<Modelo.ClasesGenericas.MovimientoPersonalDiarioDto> listaTurnosYAusenciasBd = await RefrescarTurnosOcupadosFechaBd(fechaRefCarga);
 
                 var bloqueosVacSub = ConstruirBloqueosVacacionesSubsidios(listaTurnosYAusenciasBd, fechaRefCarga);
+                var colaboradoresExcluidosEnHorario = new List<string>();
                 var colaboradoresOmitidosPrestamo = new List<string>();
                 var colaboradoresOmitidosVacSubsidio = new List<string>();
                 int agregados = 0;
@@ -1684,26 +1678,36 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                         continue;
                     }
 
-                    // b) REGLA DE PRÉSTAMO / MULTICLIENTE:
-                    // Si ya está registrado en la jornada con OTRO cliente (ej. como préstamo), NO cargarlo automáticamente
-                    var yaRegistradoEnOtro = empleadosJornada.FirstOrDefault(x => x.CodigoEmpleado == item.CodigoEmpleado && !string.Equals(x.Cliente, cliente, StringComparison.OrdinalIgnoreCase));
-                    if (yaRegistradoEnOtro != null)
+                    string hEntradaCand = !string.IsNullOrWhiteSpace(item.HoraEntradaDefault) ? item.HoraEntradaDefault : "06:00";
+                    string hSalidaCand = !string.IsNullOrWhiteSpace(item.HoraSalidaDefault) ? item.HoraSalidaDefault : "14:00";
+
+                    // b) Excluir si aún está en horario activo (ej. ingresó el día anterior y su turno sigue activo en esta fecha o se cruza con el horario a cargar),
+                    //    o si ya está asignado a otro cliente / préstamo
+                    if (EvaluarExclusionPorHorarioActivo(
+                        item.CodigoEmpleado,
+                        item.IdEmpleado,
+                        item.NombreEmpleado,
+                        cliente,
+                        hEntradaCand,
+                        hSalidaCand,
+                        fechaRefCarga,
+                        listaTurnosYAusenciasBd,
+                        out string motivoHorario,
+                        out bool esEnHorarioAun))
                     {
-                        colaboradoresOmitidosPrestamo.Add($"{item.NombreEmpleado} (#{item.CodigoEmpleado}) en {yaRegistradoEnOtro.Cliente} ({yaRegistradoEnOtro.TurnoNombre} {yaRegistradoEnOtro.HoraEntrada}-{yaRegistradoEnOtro.HoraSalida})");
+                        if (esEnHorarioAun)
+                            colaboradoresExcluidosEnHorario.Add(motivoHorario);
+                        else
+                            colaboradoresOmitidosPrestamo.Add(motivoHorario);
                         continue;
                     }
 
-                    // c) Verificación preventiva en base de datos (otro supervisor u operación)
-                    if (turnosOcupados.TryGetValue(item.CodigoEmpleado, out var turnoExistente))
+                    // c) Si ya está registrado en memoria en la jornada actual con OTRO cliente (sin cruce pero en otro cliente), omitir precarga automática
+                    var yaRegistradoEnOtro = empleadosJornada.FirstOrDefault(x => x.CodigoEmpleado == item.CodigoEmpleado && !string.Equals(x.Cliente, cliente, StringComparison.OrdinalIgnoreCase));
+                    if (yaRegistradoEnOtro != null)
                     {
-                        bool esOtroCliente = !string.IsNullOrWhiteSpace(turnoExistente.Cliente) && 
-                            !string.Equals(turnoExistente.Cliente.Trim(), cliente.Trim(), StringComparison.OrdinalIgnoreCase);
-
-                        if (esOtroCliente)
-                        {
-                            colaboradoresOmitidosPrestamo.Add($"{item.NombreEmpleado} (#{item.CodigoEmpleado}) en BD: {turnoExistente.Cliente} ({turnoExistente.HoraEntrada}-{turnoExistente.HoraSalida})");
-                            continue;
-                        }
+                        colaboradoresOmitidosPrestamo.Add($"#{item.CodigoEmpleado} {item.NombreEmpleado} en {yaRegistradoEnOtro.Cliente} ({yaRegistradoEnOtro.TurnoNombre} {yaRegistradoEnOtro.HoraEntrada}-{yaRegistradoEnOtro.HoraSalida})");
+                        continue;
                     }
 
                     string obsPlantilla = string.Empty;
@@ -1723,8 +1727,8 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                         Area = !string.IsNullOrWhiteSpace(item.AreaDefault) ? item.AreaDefault : "Operaciones",
                         Puesto = !string.IsNullOrWhiteSpace(item.PuestoDefault) ? item.PuestoDefault : "6-Operador de almacen",
                         TurnoNombre = !string.IsNullOrWhiteSpace(item.TurnoDefault) ? item.TurnoDefault : "Diurno",
-                        HoraEntrada = !string.IsNullOrWhiteSpace(item.HoraEntradaDefault) ? item.HoraEntradaDefault : "06:00",
-                        HoraSalida = !string.IsNullOrWhiteSpace(item.HoraSalidaDefault) ? item.HoraSalidaDefault : "14:00",
+                        HoraEntrada = hEntradaCand,
+                        HoraSalida = hSalidaCand,
                         TiempoComida = !string.IsNullOrWhiteSpace(item.TiempoComidaDefault) ? item.TiempoComidaDefault : "1.00",
                         VtcoTrasp = item.VtcoTraspDefault,
                         VtcoAlim = item.VtcoAlimDefault,
@@ -1744,6 +1748,15 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                     agregados++;
                 }
 
+                if (colaboradoresExcluidosEnHorario.Any())
+                {
+                    NotificarColaboradoresExcluidosPorHorario(colaboradoresExcluidosEnHorario, fechaRefCarga, $"Carga de asistencia de {cliente}");
+                }
+                else
+                {
+                    excluidosHorarioRecientes.Clear();
+                }
+
                 if (colaboradoresOmitidosVacSubsidio.Any())
                 {
                     _snackbar.Add($"🏖️ Se excluyeron {colaboradoresOmitidosVacSubsidio.Count} colaborador(es) por estar en Vacaciones o Subsidio en la fecha {fechaRefCarga:dd/MM/yyyy}:\n{string.Join("; ", colaboradoresOmitidosVacSubsidio)}", Severity.Info, config => config.VisibleStateDuration = 12000);
@@ -1754,6 +1767,7 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                     _snackbar.Add($"ℹ️ Se omitieron {colaboradoresOmitidosPrestamo.Count} colaborador(es) porque ya están en otro cliente como préstamo o turno previo:\n{string.Join("; ", colaboradoresOmitidosPrestamo)}.\nSi requiere agregarlo en {cliente}, hágalo manualmente con '+ Colaborador'.", Severity.Warning, config => config.VisibleStateDuration = 12000);
                 }
 
+                ValidarConflictosHorarios(out _);
                 ActualizarGruposConsolidados();
                 if (agregados > 0)
                 {
@@ -1809,28 +1823,12 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
             var existentes = empleadosJornada.Select(x => x.CodigoEmpleado).ToHashSet();
             int agregados = 0;
 
-            // 1. Consultar colaboradores que ya tienen turno/horario registrado o Vacaciones/Subsidios activos para esta fecha
+            // 1. Consultar colaboradores que ya tienen turno/horario activo (incluyendo del día anterior que siguen en horario) o Vacaciones/Subsidios activos para esta fecha
             DateTime fechaRefPlantilla = (fechaSeleccionada ?? DateTime.Today).Date;
-            Dictionary<int, Modelo.ClasesGenericas.MovimientoPersonalDiarioDto> turnosOcupados = new();
-            List<Modelo.ClasesGenericas.MovimientoPersonalDiarioDto> listaTurnosYAusencias = new();
-            try
-            {
-                var respTurnos = await _odooService.GetTurnosOcupadosFecha(fechaRefPlantilla);
-                if (respTurnos?.Model != null && respTurnos.Model.Any())
-                {
-                    listaTurnosYAusencias = respTurnos.Model.ToList();
-                    turnosOcupados = listaTurnosYAusencias
-                        .Where(t => t.Asistio && t.CodigoEmpleado > 0 && !string.IsNullOrWhiteSpace(t.HoraEntrada) && t.HoraEntrada != "--:--")
-                        .GroupBy(t => t.CodigoEmpleado)
-                        .ToDictionary(g => g.Key, g => g.First());
-                }
-            }
-            catch
-            {
-                // No interrumpir si la verificación preventiva no responde
-            }
+            List<Modelo.ClasesGenericas.MovimientoPersonalDiarioDto> listaTurnosYAusencias = await RefrescarTurnosOcupadosFechaBd(fechaRefPlantilla);
 
             var bloqueosVacSubAll = ConstruirBloqueosVacacionesSubsidios(listaTurnosYAusencias, fechaRefPlantilla);
+            var colaboradoresExcluidosHorario = new List<string>();
             var colaboradoresOmitidos = new List<string>();
             var colaboradoresOmitidosVacSub = new List<string>();
 
@@ -1844,25 +1842,39 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                         continue;
                     }
 
-                    // REGLA DE NEGOCIO: Si el colaborador YA tiene un turno registrado en esta fecha (en otro cliente o supervisor), NO cargarlo
-                    if (turnosOcupados.TryGetValue(item.CodigoEmpleado, out var turnoExistente))
-                    {
-                        string clienteItem = !string.IsNullOrWhiteSpace(item.ClienteDefault) && !string.Equals(item.ClienteDefault, "Administración", StringComparison.OrdinalIgnoreCase)
-                            ? item.ClienteDefault 
-                            : (NombresMisClientes.FirstOrDefault() ?? "General");
-
-                        bool esOtroCliente = !string.IsNullOrWhiteSpace(turnoExistente.Cliente) && 
-                            !string.Equals(turnoExistente.Cliente.Trim(), clienteItem.Trim(), StringComparison.OrdinalIgnoreCase);
-
-                        if (esOtroCliente || forzarCarga)
-                        {
-                            colaboradoresOmitidos.Add($"{item.NombreEmpleado} (#{item.CodigoEmpleado} - {turnoExistente.Cliente} {turnoExistente.HoraEntrada} a {turnoExistente.HoraSalida})");
-                            continue;
-                        }
-                    }
                     string clienteDefault = !string.IsNullOrWhiteSpace(item.ClienteDefault) && !string.Equals(item.ClienteDefault, "Administración", StringComparison.OrdinalIgnoreCase)
                         ? item.ClienteDefault 
                         : (NombresMisClientes.FirstOrDefault() ?? operacionesList.FirstOrDefault(o => !string.Equals(o.nombre, "Administración", StringComparison.OrdinalIgnoreCase))?.nombre ?? "General");
+
+                    string hEntradaCand = !string.IsNullOrWhiteSpace(item.HoraEntradaDefault) ? item.HoraEntradaDefault : "06:00";
+                    string hSalidaCand = !string.IsNullOrWhiteSpace(item.HoraSalidaDefault) ? item.HoraSalidaDefault : "14:00";
+
+                    // REGLA DE NEGOCIO: Si el colaborador aún está en horario activo (del día anterior o mismo día) o ya tiene turno en otro cliente, NO cargarlo
+                    if (EvaluarExclusionPorHorarioActivo(
+                        item.CodigoEmpleado,
+                        item.IdEmpleado,
+                        item.NombreEmpleado,
+                        clienteDefault,
+                        hEntradaCand,
+                        hSalidaCand,
+                        fechaRefPlantilla,
+                        listaTurnosYAusencias,
+                        out string motivoHorario,
+                        out bool esEnHorarioAun))
+                    {
+                        if (esEnHorarioAun)
+                            colaboradoresExcluidosHorario.Add(motivoHorario);
+                        else
+                            colaboradoresOmitidos.Add(motivoHorario);
+                        continue;
+                    }
+
+                    if (forzarCarga && listaTurnosYAusencias.Any(t => t.Asistio && t.CodigoEmpleado == item.CodigoEmpleado && t.Fecha.Date == fechaRefPlantilla))
+                    {
+                        var tHoy = listaTurnosYAusencias.First(t => t.Asistio && t.CodigoEmpleado == item.CodigoEmpleado && t.Fecha.Date == fechaRefPlantilla);
+                        colaboradoresOmitidos.Add($"#{item.CodigoEmpleado} {item.NombreEmpleado} ({tHoy.Cliente} {tHoy.HoraEntrada} a {tHoy.HoraSalida})");
+                        continue;
+                    }
 
                     string obsPlantilla = string.Empty;
                     if (string.Equals(item.TipoEmpleado, "Prestamo", StringComparison.OrdinalIgnoreCase) || string.Equals(item.TipoEmpleado, "Temporal", StringComparison.OrdinalIgnoreCase))
@@ -1881,8 +1893,8 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                         Area = !string.IsNullOrWhiteSpace(item.AreaDefault) ? item.AreaDefault : "Operaciones",
                         Puesto = !string.IsNullOrWhiteSpace(item.PuestoDefault) ? item.PuestoDefault : "6-Operador de almacen",
                         TurnoNombre = !string.IsNullOrWhiteSpace(item.TurnoDefault) ? item.TurnoDefault : "Diurno",
-                        HoraEntrada = !string.IsNullOrWhiteSpace(item.HoraEntradaDefault) ? item.HoraEntradaDefault : "06:00",
-                        HoraSalida = !string.IsNullOrWhiteSpace(item.HoraSalidaDefault) ? item.HoraSalidaDefault : "14:00",
+                        HoraEntrada = hEntradaCand,
+                        HoraSalida = hSalidaCand,
                         TiempoComida = !string.IsNullOrWhiteSpace(item.TiempoComidaDefault) ? item.TiempoComidaDefault : "1.00",
                         VtcoTrasp = item.VtcoTraspDefault,
                         VtcoAlim = item.VtcoAlimDefault,
@@ -1903,6 +1915,15 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                 }
             }
 
+            if (colaboradoresExcluidosHorario.Any())
+            {
+                NotificarColaboradoresExcluidosPorHorario(colaboradoresExcluidosHorario, fechaRefPlantilla, "Carga de Mi Personal");
+            }
+            else
+            {
+                excluidosHorarioRecientes.Clear();
+            }
+
             if (colaboradoresOmitidosVacSub.Any())
             {
                 _snackbar.Add($"🏖️ Se excluyeron {colaboradoresOmitidosVacSub.Count} colaborador(es) en Vacaciones o Subsidio ({fechaRefPlantilla:dd/MM/yyyy}): {string.Join("; ", colaboradoresOmitidosVacSub)}", Severity.Info, config => config.VisibleStateDuration = 12000);
@@ -1913,6 +1934,7 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                 _snackbar.Add($"ℹ️ Se omitieron {colaboradoresOmitidos.Count} colaborador(es) porque ya tienen turno registrado en otro cliente para esta fecha: {string.Join(", ", colaboradoresOmitidos)}", Severity.Warning, config => config.VisibleStateDuration = 10000);
             }
 
+            ValidarConflictosHorarios(out _);
             ActualizarGruposConsolidados();
             cargandoPlantilla = false;
             _snackbar.Add($"Se cargaron {agregados} colaboradores de tu plantilla con sus clientes iniciales.", Severity.Success);
@@ -2252,10 +2274,11 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
         {
             if (!fechaSeleccionada.HasValue) return;
 
-            DateTime fechaAyer = fechaSeleccionada.Value.AddDays(-1);
+            DateTime fechaDestino = fechaSeleccionada.Value.Date;
+            DateTime fechaAyer = fechaDestino.AddDays(-1);
             bool? confirm = await _dialogService.ShowMessageBox(
                 "Copiar Jornada Anterior",
-                $"¿Deseas precargar la jornada del día {fechaAyer:dd/MM/yyyy} para la fecha activa {fechaSeleccionada:dd/MM/yyyy}?",
+                $"¿Deseas precargar la jornada del día {fechaAyer:dd/MM/yyyy} para la fecha activa {fechaDestino:dd/MM/yyyy}?",
                 yesText: "Sí, Copiar", cancelText: "Cancelar");
 
             if (confirm != true) return;
@@ -2264,11 +2287,26 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
             textoOperacionBd = "Copiando jornada del día anterior...";
             try
             {
+                // Consultar los movimientos de ayer y los turnos/ausencias ocupados antes de clonar para informar con exactitud quiénes se excluyen
+                List<MovimientoPersonalDiarioDto> origenAyer = new();
+                List<MovimientoPersonalDiarioDto> turnosDestinoPrevios = new();
+                try
+                {
+                    var taskAyer = _odooService.GetMovimientosPersonalDiario(fechaAyer, selectedOperacionId ?? 0, currentUserName);
+                    var taskTurnos = _odooService.GetTurnosOcupadosFecha(fechaDestino);
+                    await Task.WhenAll(taskAyer, taskTurnos);
+                    var resAyer = await taskAyer;
+                    var resTurnos = await taskTurnos;
+                    if (resAyer?.Model != null) origenAyer = resAyer.Model.Where(x => x.Asistio).ToList();
+                    if (resTurnos?.Model != null) turnosDestinoPrevios = resTurnos.Model.ToList();
+                }
+                catch { }
+
                 var req = new ClonarMovimientosDiaAnteriorRequest
                 {
                     OperacionId = selectedOperacionId ?? 0,
                     FechaOrigen = fechaAyer,
-                    FechaDestino = fechaSeleccionada.Value,
+                    FechaDestino = fechaDestino,
                     Usuario = currentUserName
                 };
 
@@ -2276,6 +2314,89 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                 if (res?.Respuesta != null && !res.Respuesta.ExisteError)
                 {
                     await CargarJornadaActual();
+
+                    // Detectar qué colaboradores del día anterior fueron excluidos (o deben excluirse por seguir en horario activo)
+                    var bloqueosVacSub = ConstruirBloqueosVacacionesSubsidios(turnosDestinoPrevios, fechaDestino);
+                    var excluidosEnHorario = new List<string>();
+                    var excluidosVacSub = new List<string>();
+
+                    // Además, si en BD aún existiera algún registro clonado que siga en horario activo del día anterior, removerlo preventivamente
+                    var turnosAyerActivos = turnosDestinoPrevios
+                        .Where(t => t.Asistio && (t.Fecha.Year > 1900 && t.Fecha.Date < fechaDestino || string.Equals(t.Observaciones, "EN_HORARIO_ABIERTO", StringComparison.OrdinalIgnoreCase)))
+                        .ToList();
+
+                    foreach (var empClon in empleadosJornada.ToList())
+                    {
+                        if (EvaluarExclusionPorHorarioActivo(
+                            empClon.CodigoEmpleado,
+                            empClon.IdEmpleado,
+                            empClon.NombreEmpleado,
+                            empClon.Cliente,
+                            empClon.HoraEntrada,
+                            empClon.HoraSalida,
+                            fechaDestino,
+                            turnosAyerActivos,
+                            out string detClon,
+                            out bool enHorarioClon,
+                            ignorarMemoriaJornada: true) && enHorarioClon)
+                        {
+                            if (empClon.Id > 0)
+                            {
+                                try { await _odooService.DeleteMovimientoPersonalDiario(empClon.Id); } catch { }
+                            }
+                            empleadosJornada.Remove(empClon);
+                            if (!excluidosEnHorario.Contains(detClon))
+                                excluidosEnHorario.Add(detClon);
+                        }
+                    }
+
+                    foreach (var src in origenAyer)
+                    {
+                        bool fueCopiado = empleadosJornada.Any(e =>
+                            (src.CodigoEmpleado > 0 && e.CodigoEmpleado == src.CodigoEmpleado) ||
+                            (src.IdEmpleado > 0 && e.IdEmpleado == src.IdEmpleado));
+
+                        if (fueCopiado) continue;
+
+                        if (EstaEnVacacionesOSubsidioActivo(src.CodigoEmpleado, src.IdEmpleado, bloqueosVacSub, out string motVac))
+                        {
+                            string detV = $"#{src.CodigoEmpleado} {src.NombreEmpleado} ({motVac})";
+                            if (!excluidosVacSub.Contains(detV)) excluidosVacSub.Add(detV);
+                            continue;
+                        }
+
+                        if (EvaluarExclusionPorHorarioActivo(
+                            src.CodigoEmpleado,
+                            src.IdEmpleado,
+                            src.NombreEmpleado,
+                            src.Cliente,
+                            src.HoraEntrada,
+                            src.HoraSalida,
+                            fechaDestino,
+                            turnosDestinoPrevios,
+                            out string motHor,
+                            out _,
+                            ignorarMemoriaJornada: true))
+                        {
+                            if (!excluidosEnHorario.Contains(motHor))
+                                excluidosEnHorario.Add(motHor);
+                        }
+                    }
+
+                    if (excluidosEnHorario.Any())
+                    {
+                        NotificarColaboradoresExcluidosPorHorario(excluidosEnHorario, fechaDestino, $"Copia de jornada del {fechaAyer:dd/MM/yyyy}");
+                    }
+                    else
+                    {
+                        excluidosHorarioRecientes.Clear();
+                    }
+
+                    if (excluidosVacSub.Any())
+                    {
+                        _snackbar.Add($"🏖️ Se excluyeron {excluidosVacSub.Count} colaborador(es) en Vacaciones o Subsidio ({fechaDestino:dd/MM/yyyy}): {string.Join("; ", excluidosVacSub)}", Severity.Info, config => config.VisibleStateDuration = 12000);
+                    }
+
                     if (empleadosJornada.Any())
                     {
                         _snackbar.Add($"Jornada copiada exitosamente de {fechaAyer:dd/MM} ({empleadosJornada.Count} colaboradores).", Severity.Success);
@@ -2283,9 +2404,10 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                         {
                             AplicarReglasViaticosEnMemoria(emp);
                         }
+                        ValidarConflictosHorarios(out _);
                         ActualizarGruposConsolidados();
                     }
-                    else
+                    else if (!excluidosEnHorario.Any() && !excluidosVacSub.Any())
                     {
                         _snackbar.Add($"No se encontraron registros activos del {fechaAyer:dd/MM} para copiar.", Severity.Info);
                     }
@@ -2593,6 +2715,12 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                 opsDisponibles = operacionesList;
             }
 
+            DateTime fechaRefDlg = (fechaSeleccionada ?? DateTime.Today).Date;
+            if (!esDesdePlantilla && !turnosOcupadosFechaActualBd.Any())
+            {
+                await RefrescarTurnosOcupadosFechaBd(fechaRefDlg);
+            }
+
             var parameters = new DialogParameters
             {
                 ["OperacionesDisponibles"] = opsDisponibles,
@@ -2605,6 +2733,8 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                 ["TextoBusquedaInicial"] = textoInicial,
                 ["PlantillaExistente"] = miPlantillaPersonal,
                 ["JornadaExistente"] = empleadosJornada,
+                ["TurnosOcupadosBd"] = turnosOcupadosFechaActualBd,
+                ["FechaJornada"] = fechaRefDlg,
                 ["EsModoPlantilla"] = esDesdePlantilla
             };
 
@@ -3272,8 +3402,6 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
             foreach (var grupo in gruposPorEmpleado)
             {
                 var items = grupo.ToList();
-                if (items.Count <= 1) continue;
-
                 var intervalos = new List<(EmpleadoJornadaItem item, DateTime inicio, DateTime fin)>();
                 foreach (var it in items)
                 {
@@ -3284,6 +3412,50 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                         intervalos.Add((it, dtStart, dtEnd));
                     }
                 }
+
+                // 1. Verificar cruce contra turnos del día anterior que aún siguen en horario activo dentro de esta fecha (o turnos abiertos)
+                var turnosPreviosEmp = turnosOcupadosFechaActualBd
+                    .Where(t => t.Asistio && t.CodigoEmpleado == grupo.Key && (
+                        (t.Fecha.Year > 1900 && t.Fecha.Date < f) ||
+                        string.Equals(t.Observaciones, "EN_HORARIO_ABIERTO", StringComparison.OrdinalIgnoreCase)))
+                    .ToList();
+
+                foreach (var (itMem, sMem, eMem) in intervalos)
+                {
+                    foreach (var tPrev in turnosPreviosEmp)
+                    {
+                        DateTime fPrev = tPrev.Fecha.Year > 1900 ? tPrev.Fecha.Date : f.AddDays(-1);
+                        string cliPrev = string.IsNullOrWhiteSpace(tPrev.Cliente) ? "Operaciones" : tPrev.Cliente;
+                        if (string.Equals(tPrev.Observaciones, "EN_HORARIO_ABIERTO", StringComparison.OrdinalIgnoreCase) || !TryParseHora(tPrev.HoraSalida, out var tPrevOut))
+                        {
+                            if (fPrev < f || !string.Equals(cliPrev.Trim(), (itMem.Cliente ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase))
+                            {
+                                hayConflicto = true;
+                                itMem.TieneConflictoHorario = true;
+                                itMem.DetalleConflictoHorario = $"En horario abierto desde {fPrev:dd/MM} {tPrev.HoraEntrada} sin hora de salida en {cliPrev}";
+                                string msgAbierto = $"{itMem.NombreEmpleado} (#{itMem.CodigoEmpleado}): aún está en horario abierto desde {fPrev:dd/MM} {tPrev.HoraEntrada} ({cliPrev})";
+                                if (!listaConflictos.Contains(msgAbierto)) listaConflictos.Add(msgAbierto);
+                            }
+                            continue;
+                        }
+
+                        if (TryParseHora(tPrev.HoraEntrada, out var tPrevIn))
+                        {
+                            DateTime sPrev = fPrev + tPrevIn;
+                            DateTime ePrev = tPrevOut <= tPrevIn ? fPrev.AddDays(1) + tPrevOut : fPrev + tPrevOut;
+                            if (sMem < ePrev && sPrev < eMem)
+                            {
+                                hayConflicto = true;
+                                itMem.TieneConflictoHorario = true;
+                                itMem.DetalleConflictoHorario = $"En horario activo del {sPrev:dd/MM HH:mm} al {ePrev:dd/MM HH:mm} en {cliPrev}";
+                                string msgPrev = $"{itMem.NombreEmpleado} (#{itMem.CodigoEmpleado}): Horario {itMem.HoraEntrada}-{itMem.HoraSalida} ({itMem.Cliente}) se cruza con turno activo del {sPrev:dd/MM HH:mm} al {ePrev:dd/MM HH:mm} ({cliPrev})";
+                                if (!listaConflictos.Contains(msgPrev)) listaConflictos.Add(msgPrev);
+                            }
+                        }
+                    }
+                }
+
+                if (items.Count <= 1) continue;
 
                 for (int i = 0; i < intervalos.Count; i++)
                 {
@@ -6777,6 +6949,204 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
         }
 
         // =========================================================================
+        // 1.B FILTRO DE COLABORADORES QUE AÚN ESTÁN EN HORARIO ACTIVO / TURNO PREVIO
+        // =========================================================================
+        protected List<string> excluidosHorarioRecientes = new();
+        protected string tituloAvisoExcluidosHorario = string.Empty;
+        protected List<Modelo.ClasesGenericas.MovimientoPersonalDiarioDto> turnosOcupadosFechaActualBd = new();
+
+        protected void CerrarAvisoExcluidosHorario()
+        {
+            excluidosHorarioRecientes.Clear();
+        }
+
+        protected async Task<List<Modelo.ClasesGenericas.MovimientoPersonalDiarioDto>> RefrescarTurnosOcupadosFechaBd(DateTime fechaRef)
+        {
+            var lista = new List<Modelo.ClasesGenericas.MovimientoPersonalDiarioDto>();
+            try
+            {
+                var resp = await _odooService.GetTurnosOcupadosFecha(fechaRef.Date);
+                if (resp?.Model != null && resp.Model.Any())
+                {
+                    lista = resp.Model.ToList();
+                }
+            }
+            catch { }
+
+            turnosOcupadosFechaActualBd = lista;
+            return lista;
+        }
+
+        protected void NotificarColaboradoresExcluidosPorHorario(
+            IEnumerable<string> excluidos,
+            DateTime fechaRef,
+            string origenAccion)
+        {
+            var listaUnica = excluidos
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (!listaUnica.Any())
+                return;
+
+            excluidosHorarioRecientes = listaUnica;
+            tituloAvisoExcluidosHorario = $"Colaboradores excluidos en {fechaRef:dd/MM/yyyy} por estar aún en horario activo ({origenAccion})";
+
+            _snackbar.Add(
+                $"⏰ Se excluyeron {listaUnica.Count} colaborador(es) porque aún están en horario activo:\n{string.Join("; ", listaUnica)}",
+                Severity.Warning,
+                config =>
+                {
+                    config.VisibleStateDuration = 15000;
+                    config.ShowCloseIcon = true;
+                });
+        }
+
+        protected bool EvaluarExclusionPorHorarioActivo(
+            int codigoEmpleado,
+            int idEmpleado,
+            string? nombreEmpleado,
+            string? clienteDestino,
+            string? horaEntradaCand,
+            string? horaSalidaCand,
+            DateTime fechaRef,
+            IEnumerable<Modelo.ClasesGenericas.MovimientoPersonalDiarioDto>? registrosTurnosBd,
+            out string motivoExclusion,
+            out bool esEnHorarioAun,
+            bool ignorarMemoriaJornada = false)
+        {
+            motivoExclusion = string.Empty;
+            esEnHorarioAun = false;
+
+            DateTime fDestino = fechaRef.Date;
+            string etiquetaEmp = codigoEmpleado > 0
+                ? $"#{codigoEmpleado} {nombreEmpleado}".Trim()
+                : (nombreEmpleado ?? $"ID {idEmpleado}").Trim();
+
+            if (!TryParseHora(horaEntradaCand, out var tCandIn))
+                tCandIn = TimeSpan.FromHours(6);
+            if (!TryParseHora(horaSalidaCand, out var tCandOut))
+                tCandOut = TimeSpan.FromHours(14);
+
+            DateTime inicioCand = fDestino.Add(tCandIn);
+            DateTime finCand = tCandOut <= tCandIn ? fDestino.AddDays(1).Add(tCandOut) : fDestino.Add(tCandOut);
+
+            if (registrosTurnosBd != null)
+            {
+                var turnosEmp = registrosTurnosBd
+                    .Where(t => t.Asistio &&
+                                !string.IsNullOrWhiteSpace(t.HoraEntrada) &&
+                                t.HoraEntrada != "--:--" &&
+                                ((codigoEmpleado > 0 && t.CodigoEmpleado == codigoEmpleado) ||
+                                 (codigoEmpleado <= 0 && idEmpleado > 0 && t.IdEmpleado == idEmpleado)))
+                    .OrderBy(t => t.Fecha.Year > 1900 ? t.Fecha.Date : fDestino)
+                    .ToList();
+
+                foreach (var t in turnosEmp)
+                {
+                    DateTime fechaTurno = t.Fecha.Year > 1900 ? t.Fecha.Date : fDestino;
+                    string cliExist = string.IsNullOrWhiteSpace(t.Cliente) ? "Operaciones" : t.Cliente.Trim();
+                    bool esOtroCliente = !string.IsNullOrWhiteSpace(clienteDestino) &&
+                        !string.Equals(cliExist, clienteDestino.Trim(), StringComparison.OrdinalIgnoreCase);
+
+                    // 1. Turno abierto sin hora de salida registrada
+                    if (string.Equals(t.Observaciones, "EN_HORARIO_ABIERTO", StringComparison.OrdinalIgnoreCase) ||
+                        string.IsNullOrWhiteSpace(t.HoraSalida) ||
+                        t.HoraSalida == "--:--" ||
+                        !TryParseHora(t.HoraSalida, out var tExistOut))
+                    {
+                        esEnHorarioAun = true;
+                        motivoExclusion = $"{etiquetaEmp} (en horario abierto desde {fechaTurno:dd/MM} {t.HoraEntrada} sin salida en {cliExist})";
+                        return true;
+                    }
+
+                    if (!TryParseHora(t.HoraEntrada, out var tExistIn))
+                        continue;
+
+                    DateTime inicioExist = fechaTurno.Add(tExistIn);
+                    DateTime finExist = tExistOut <= tExistIn ? fechaTurno.AddDays(1).Add(tExistOut) : fechaTurno.Add(tExistOut);
+
+                    // 2. Turno iniciado el día anterior (ej. 18/12) que continúa dentro de la fecha objetivo (ej. 19/12)
+                    if (fechaTurno < fDestino && finExist > fDestino)
+                    {
+                        bool cruzaHorario = inicioCand < finExist && inicioExist < finCand;
+                        bool activoEnTiempoReal = fDestino == DateTime.Today && DateTime.Now < finExist;
+                        bool ocupaJornadaDelDia = (finExist - fDestino).TotalHours >= 8.0;
+                        bool sinDescansoMinimo = inicioCand >= finExist && (inicioCand - finExist).TotalHours < 4.0;
+
+                        if (cruzaHorario || activoEnTiempoReal || ocupaJornadaDelDia || sinDescansoMinimo)
+                        {
+                            esEnHorarioAun = true;
+                            motivoExclusion = $"{etiquetaEmp} (en horario activo del {inicioExist:dd/MM HH:mm} al {finExist:dd/MM HH:mm} en {cliExist})";
+                            return true;
+                        }
+                    }
+
+                    // 3. Turno ya registrado en la misma fecha objetivo
+                    if (fechaTurno == fDestino)
+                    {
+                        bool yaEnMemoriaMismoTurno = !ignorarMemoriaJornada && empleadosJornada.Any(m =>
+                            m.Asistio &&
+                            ((codigoEmpleado > 0 && m.CodigoEmpleado == codigoEmpleado) || (idEmpleado > 0 && m.IdEmpleado == idEmpleado)) &&
+                            string.Equals((m.Cliente ?? string.Empty).Trim(), cliExist, StringComparison.OrdinalIgnoreCase) &&
+                            string.Equals(NormalizarFormatoHora(m.HoraEntrada), NormalizarFormatoHora(t.HoraEntrada), StringComparison.OrdinalIgnoreCase));
+
+                        if (yaEnMemoriaMismoTurno)
+                            continue;
+
+                        bool cruzaMismoDia = inicioCand < finExist && inicioExist < finCand;
+                        if (cruzaMismoDia)
+                        {
+                            esEnHorarioAun = true;
+                            motivoExclusion = $"{etiquetaEmp} (en horario activo el {fechaTurno:dd/MM} de {t.HoraEntrada} a {t.HoraSalida} en {cliExist})";
+                            return true;
+                        }
+
+                        if (esOtroCliente)
+                        {
+                            esEnHorarioAun = false;
+                            motivoExclusion = $"{etiquetaEmp} en BD: {cliExist} ({t.HoraEntrada}-{t.HoraSalida})";
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            // 4. Verificar también contra turnos ya presentes en memoria en la grilla actual
+            if (!ignorarMemoriaJornada)
+            {
+                foreach (var mem in empleadosJornada.Where(m =>
+                    m.Asistio &&
+                    ((codigoEmpleado > 0 && m.CodigoEmpleado == codigoEmpleado) ||
+                     (codigoEmpleado <= 0 && idEmpleado > 0 && m.IdEmpleado == idEmpleado))))
+                {
+                    if (!TryParseHora(mem.HoraEntrada, out var mIn))
+                        continue;
+
+                    string cliMem = string.IsNullOrWhiteSpace(mem.Cliente) ? "Operaciones" : mem.Cliente.Trim();
+                    if (string.IsNullOrWhiteSpace(mem.HoraSalida) || mem.HoraSalida == "--:--" || !TryParseHora(mem.HoraSalida, out var mOut))
+                    {
+                        esEnHorarioAun = true;
+                        motivoExclusion = $"{etiquetaEmp} (en horario abierto hoy desde {mem.HoraEntrada} en {cliMem})";
+                        return true;
+                    }
+
+                    DateTime sMem = fDestino.Add(mIn);
+                    DateTime eMem = mOut <= mIn ? fDestino.AddDays(1).Add(mOut) : fDestino.Add(mOut);
+                    if (inicioCand < eMem && sMem < finCand)
+                    {
+                        esEnHorarioAun = true;
+                        motivoExclusion = $"{etiquetaEmp} (en horario activo hoy de {mem.HoraEntrada} a {mem.HoraSalida} en {cliMem})";
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        // =========================================================================
         // 2. CONCILIACIÓN DIRECTA POR PATRÓN DE CLIENTE (IConciliacionClienteStrategy)
         // =========================================================================
         protected Dictionary<string, EstadoConciliacionClienteJornada> conciliacionesPorClienteFecha = new(StringComparer.OrdinalIgnoreCase);
@@ -7172,11 +7542,33 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
             int nuevosAgregados = 0;
             int conHorasExtras = 0;
 
+            DateTime fRefConc = (fechaSeleccionada ?? DateTime.Today).Date;
+            var turnosOcupadosConc = await RefrescarTurnosOcupadosFechaBd(fRefConc);
+            var excluidosConcHorario = new List<string>();
+
             foreach (var fila in res.Filas.Where(f => f.Vinculado && f.SeleccionadoAplicar))
             {
                 int cod = fila.CodigoEmpleado!.Value;
                 var emp = empleadosJornada.FirstOrDefault(e => e.CodigoEmpleado == cod);
                 var (hEnt, hSal, comidaStr) = fila.ObtenerHorarioDestino();
+
+                // Excluir si el colaborador aún está en horario activo de un turno del día anterior o de otro cliente que se cruza
+                if (emp == null && EvaluarExclusionPorHorarioActivo(
+                    cod,
+                    fila.IdEmpleado ?? 0,
+                    fila.NombreEmpleadoBussersa,
+                    cliNombre,
+                    hEnt,
+                    hSal,
+                    fRefConc,
+                    turnosOcupadosConc,
+                    out string detHorarioConc,
+                    out bool enHorarioAunConc) && enHorarioAunConc)
+                {
+                    excluidosConcHorario.Add(detHorarioConc);
+                    continue;
+                }
+
                 string areaFinal = string.IsNullOrWhiteSpace(fila.AreaElegida) ? fila.Sinsa.Zona : fila.AreaElegida.Trim();
                 AsegurarAreaEnCatalogoMemoria(cliNombre, areaFinal);
 
@@ -7271,6 +7663,11 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
             ActualizarGruposConsolidadosInterno(false);
             ActualizarGruposHorasExtrasInterno();
             await AutoGuardarBorradorLocal();
+
+            if (excluidosConcHorario.Any())
+            {
+                NotificarColaboradoresExcluidosPorHorario(excluidosConcHorario, fRefConc, $"Conciliación {etiquetaCliente}");
+            }
 
             _snackbar.Add(
                 $"Conciliación {etiquetaCliente} completada: {actualizados} actualizados, {nuevosAgregados} agregados y {conHorasExtras} con Horas Extras cuadradas. Haz clic en 'GUARDAR EN BD'.",

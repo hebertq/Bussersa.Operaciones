@@ -569,6 +569,42 @@
                     </MudPaper>
                 }
 
+                @* BANNER DE COLABORADORES EXCLUIDOS POR ESTAR EN HORARIO ACTIVO / TURNO DEL DÍA ANTERIOR *@
+                @if (excluidosHorarioRecientes.Any())
+                {
+                    <MudPaper Elevation="1" Class="pa-3 mb-3 rounded-lg" Style="background: #fff7ed; border: 1.5px solid #fdba74; border-left: 6px solid #ea580c;">
+                        <div class="d-flex align-start justify-space-between gap-2">
+                            <div class="d-flex flex-column gap-1" style="flex: 1 1 auto;">
+                                <div class="d-flex align-center gap-2 flex-wrap">
+                                    <MudIcon Icon="@Icons.Material.Filled.Schedule" Size="Size.Small" Style="color: #c2410c;" />
+                                    <span class="fw-bold" style="color: #9a3412; font-size: 0.88rem;">
+                                        @tituloAvisoExcluidosHorario
+                                    </span>
+                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Filled" Style="background: #ea580c; color: white; height: 20px; font-size: 0.72rem; font-weight: 700;">
+                                        @excluidosHorarioRecientes.Count excluido(s)
+                                    </MudChip>
+                                </div>
+                                <span style="color: #7c2d12; font-size: 0.78rem;">
+                                    Estos colaboradores ingresaron en un turno previo que aún sigue en horario o se cruza con la jornada del @((fechaSeleccionada ?? DateTime.Today).ToString("dd/MM/yyyy")). Si requiere asignarles un turno posterior que no se cruce, puede hacerlo con <b>+ Colaborador</b>:
+                                </span>
+                                <div class="d-flex flex-wrap gap-1 mt-1">
+                                    @foreach (var detEx in excluidosHorarioRecientes)
+                                    {
+                                        <span class="px-2 py-1 rounded font-monospace" style="background: #ffedd5; border: 1px solid #fed7aa; color: #7c2d12; font-size: 0.74rem; font-weight: 600;">
+                                            @detEx
+                                        </span>
+                                    }
+                                </div>
+                            </div>
+                            <MudIconButton Icon="@Icons.Material.Filled.Close"
+                                           Size="Size.Small"
+                                           OnClick="@CerrarAvisoExcluidosHorario"
+                                           Title="Cerrar aviso"
+                                           Style="color: #9a3412;" />
+                        </div>
+                    </MudPaper>
+                }
+
                 @* BARRA DE ACCIÓN FLOTANTE / MASIVA (Cuando hay seleccionados) *@
                 @if (CantidadSeleccionados > 0)
                 {
