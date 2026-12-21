@@ -76,13 +76,30 @@
         }
     </DialogContent>
     <DialogActions>
-        <div class="px-6 pb-4 d-flex justify-end gap-2 w-100">
-            <MudButton OnClick="Cancel" Variant="Variant.Text" Color="Color.Default" Style="text-transform: none; font-weight: 600;">
-                Cancelar
-            </MudButton>
-            <MudButton OnClick="Submit" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" Disabled="IsLoading || !SelectedItems.Any()" Style="text-transform: none; font-weight: 600; border-radius: 8px;">
-                Agregar Seleccionados (@SelectedItems.Count)
-            </MudButton>
+        <div class="px-6 pb-4 d-flex align-center justify-space-between flex-wrap gap-2 w-100">
+            <div class="d-flex align-center gap-2">
+                <MudText Typo="Typo.caption" Style="font-weight: 700; color: #475569;">Agregar directamente en:</MudText>
+                <MudSelect T="string"
+                           @bind-Value="TargetShift"
+                           Dense="true"
+                           Margin="Margin.Dense"
+                           Variant="Variant.Outlined"
+                           Style="min-width: 190px;">
+                    <MudSelectItem T="string" Value="@("")">Personal Disponible</MudSelectItem>
+                    @foreach (var sName in AvailableShifts)
+                    {
+                        <MudSelectItem T="string" Value="@sName">Turno @sName</MudSelectItem>
+                    }
+                </MudSelect>
+            </div>
+            <div class="d-flex justify-end gap-2">
+                <MudButton OnClick="Cancel" Variant="Variant.Text" Color="Color.Default" Style="text-transform: none; font-weight: 600;">
+                    Cancelar
+                </MudButton>
+                <MudButton OnClick="Submit" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" Disabled="IsLoading || !SelectedItems.Any()" Style="text-transform: none; font-weight: 600; border-radius: 8px;">
+                    Agregar Seleccionados (@SelectedItems.Count)
+                </MudButton>
+            </div>
         </div>
     </DialogActions>
 </MudDialog>
@@ -92,12 +109,20 @@
     [Parameter] public int? PreferredDepartmentId { get; set; }
     [Parameter] public string? PreferredOperationName { get; set; }
     [Parameter] public HashSet<int> ExistingEmployeeIds { get; set; } = new();
+    [Parameter] public List<string> AvailableShifts { get; set; } = new();
 
     private bool IsLoading { get; set; } = true;
     private List<OdooEmployeeDto> Employees { get; set; } = new();
     private HashSet<OdooEmployeeDto> SelectedItems { get; set; } = new();
     private string SearchString { get; set; } = string.Empty;
     private bool OnlyPreferredOperation { get; set; } = false;
+    private string TargetShift { get; set; } = string.Empty;
+
+    public class AddEmployeesRotationResult
+    {
+        public List<OdooEmployeeDto> Employees { get; set; } = new();
+        public string TargetShift { get; set; } = string.Empty;
+    }
 
     private IEnumerable<OdooEmployeeDto> FilteredAvailableEmployees =>
         Employees
@@ -176,6 +201,10 @@
 
     private void Submit()
     {
-        MudDialog.Close(DialogResult.Ok(SelectedItems.ToList()));
+        MudDialog.Close(DialogResult.Ok(new AddEmployeesRotationResult
+        {
+            Employees = SelectedItems.ToList(),
+            TargetShift = TargetShift ?? string.Empty
+        }));
     }
 }

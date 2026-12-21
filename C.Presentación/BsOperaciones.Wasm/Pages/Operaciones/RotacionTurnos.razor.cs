@@ -54,8 +54,8 @@ namespace BsOperaciones.Pages.Operaciones
         }
 
         private bool IsLoading { get; set; } = false;
-        private MudDropContainer<ProgramacionTurnoDto>? _dropContainer;
-        private bool _pendingDropRefresh = false;
+        private ProgramacionTurnoDto? _draggedItem;
+        private string? _hoveredDropZone;
 
         // Single unifed collection for all employees in the screen
         private List<ProgramacionTurnoDto> AllRotationItems { get; set; } = new();
@@ -172,22 +172,64 @@ namespace BsOperaciones.Pages.Operaciones
             }
         }
 
-        protected override void OnAfterRender(bool firstRender)
-        {
-            base.OnAfterRender(firstRender);
-            if (_pendingDropRefresh && _dropContainer != null)
-            {
-                _pendingDropRefresh = false;
-                _dropContainer.Refresh();
-            }
-        }
-
         private void RefreshDropContainer()
         {
             AllRotationItems = AllRotationItems.ToList();
-            _pendingDropRefresh = true;
             StateHasChanged();
-            _dropContainer?.Refresh();
+        }
+
+        private void OnDragStart(ProgramacionTurnoDto item)
+        {
+            _draggedItem = item;
+        }
+
+        private void OnDragEnd()
+        {
+            _draggedItem = null;
+            _hoveredDropZone = null;
+        }
+
+        private void OnDragEnterZone(string zoneId)
+        {
+            if (_draggedItem != null && _hoveredDropZone != zoneId)
+            {
+                _hoveredDropZone = zoneId;
+            }
+        }
+
+        private void OnDropToZone(string targetZone)
+        {
+            var item = _draggedItem;
+            _draggedItem = null;
+            _hoveredDropZone = null;
+            if (item == null) return;
+
+            ApplyItemToZone(item, targetZone);
+        }
+
+        private string GetDropZoneStyle(string zoneId, bool isSupervisorZone, int minHeightPx = 64, int maxHeightPx = 0)
+        {
+            bool isHovered = _draggedItem != null && _hoveredDropZone == zoneId;
+            string border = isSupervisorZone
+                ? (isHovered ? "2px dashed #d97706" : "1px dashed #f59e0b")
+                : (isHovered ? "2px dashed #2563eb" : "1px dashed #cbd5e1");
+            string bg = isSupervisorZone
+                ? (isHovered ? "rgba(245, 158, 11, 0.12)" : "rgba(245, 158, 11, 0.03)")
+                : (isHovered ? "rgba(37, 99, 235, 0.07)" : "rgba(0, 0, 0, 0.015)");
+            string maxPart = maxHeightPx > 0 ? $"max-height: {maxHeightPx}px; overflow-y: auto;" : string.Empty;
+            return $"min-height: {minHeightPx}px; {maxPart} border: {border}; border-radius: 12px; background: {bg}; transition: background 0.15s, border-color 0.15s;";
+        }
+
+        private void MoveAllAvailableToShift(string targetShift)
+        {
+            if (string.IsNullOrWhiteSpace(targetShift)) return;
+            foreach (var op in AllRotationItems.Where(x => string.IsNullOrEmpty(x.Turno)).ToList())
+            {
+                op.Turno = targetShift;
+                op.Puesto = "Operador de almacen";
+            }
+            SyncSupervisorsForShifts();
+            RefreshDropContainer();
         }
 
         private static bool IsSupervisorPuesto(string? puesto) =>
@@ -380,12 +422,9 @@ namespace BsOperaciones.Pages.Operaciones
             return "disponible";
         }
 
-        // Handles Blazor Drag & Drop event
-        private void ItemUpdated(MudItemDropInfo<ProgramacionTurnoDto> dropInfo)
+        // Handles Drag & Drop assignment to a zone
+        private void ApplyItemToZone(ProgramacionTurnoDto item, string targetZone)
         {
-            var item = dropInfo.Item;
-            var targetZone = dropInfo.DropzoneIdentifier;
-
             if (item == null) return;
 
             var names = GetShiftNames();
@@ -759,13 +798,30 @@ namespace BsOperaciones.Pages.Operaciones
             {
                 ["PreferredDepartmentId"] = SelectedOperacionId,
                 ["PreferredOperationName"] = OperacionesList.FirstOrDefault(x => x.id == SelectedOperacionId)?.nombre,
-                ["ExistingEmployeeIds"] = AllRotationItems.Select(x => x.EmpleadoId).ToHashSet()
+                ["ExistingEmployeeIds"] = AllRotationItems.Select(x => x.EmpleadoId).ToHashSet(),
+                ["AvailableShifts"] = GetShiftNames()
             };
             var options = new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.Medium, FullWidth = true };
-            var dialog = DialogService.Show<DialogAddEmployeesToRotation>("Buscar y Agregar Personal", parameters, options);
+            var dialog = await DialogService.ShowAsync<DialogAddEmployeesToRotation>("Buscar y Agregar Personal", parameters, options);
             var result = await dialog.Result;
-            if (!result.Canceled && result.Data is List<OdooEmployeeDto> selectedEmployees)
+            if (result != null && !result.Canceled)
             {
+                List<OdooEmployeeDto>? selectedEmployees = null;
+                string targetShift = string.Empty;
+
+                if (result.Data is DialogAddEmployeesToRotation.AddEmployeesRotationResult addRes)
+                {
+                    selectedEmployees = addRes.Employees;
+                    targetShift = addRes.TargetShift ?? string.Empty;
+                }
+                else if (result.Data is List<OdooEmployeeDto> legacyList)
+                {
+                    selectedEmployees = legacyList;
+                }
+
+                if (selectedEmployees == null || !selectedEmployees.Any())
+                    return;
+
                 var updatedList = AllRotationItems.ToList();
                 int countAdded = 0;
                 foreach (var emp in selectedEmployees)
@@ -774,12 +830,29 @@ namespace BsOperaciones.Pages.Operaciones
 
                     if (!alreadyAssigned)
                     {
+                        bool esSup = IsSupervisorPuesto(emp.JobTitle);
+                        string puestoAsignado = "Operador de almacen";
+                        if (!string.IsNullOrEmpty(targetShift) && esSup)
+                        {
+                            // Si el turno aún no tiene supervisor, colocarlo como supervisor; si ya tiene, como operario
+                            var names = GetShiftNames();
+                            string supZone = targetShift == names[0] ? "supervisor_1" : (names.Count > 1 && targetShift == names[1] ? "supervisor_2" : "supervisor_3");
+                            if (!updatedList.Any(x => GetItemZone(x) == supZone))
+                            {
+                                puestoAsignado = "Supervisor de personal";
+                            }
+                        }
+                        else if (string.IsNullOrEmpty(targetShift) && esSup)
+                        {
+                            puestoAsignado = "Supervisor de personal";
+                        }
+
                         updatedList.Add(new ProgramacionTurnoDto
                         {
                             EmpleadoId = emp.Id,
                             NombreCompleto = emp.Name ?? $"Colaborador #{emp.Id}",
-                            Puesto = IsSupervisorPuesto(emp.JobTitle) ? "Supervisor de personal" : "Operador de almacen",
-                            Turno = "",
+                            Puesto = puestoAsignado,
+                            Turno = targetShift,
                             SupervisorId = null
                         });
                         countAdded++;
@@ -789,7 +862,9 @@ namespace BsOperaciones.Pages.Operaciones
                 if (countAdded > 0)
                 {
                     AllRotationItems = updatedList;
-                    Snackbar.Add($"Se agregaron {countAdded} colaborador(es) a Personal Disponible.", Severity.Success);
+                    SyncSupervisorsForShifts();
+                    string destTxt = string.IsNullOrEmpty(targetShift) ? "Personal Disponible" : $"Turno {targetShift}";
+                    Snackbar.Add($"Se agregaron {countAdded} colaborador(es) a {destTxt}.", Severity.Success);
                     RefreshDropContainer();
                 }
                 else

@@ -9,7 +9,7 @@
         Programación y Rotación de Turnos
     </MudText>
     <MudText Typo="Typo.body2" Class="mb-6" Style="color: #64748b;">
-        Administre la distribución semanal de turnos y supervisores arrastrando y soltando al personal entre las columnas correspondientes.
+        Administre la distribución semanal de turnos, horarios de entrada/salida y supervisores arrastrando al personal o usando los botones rápidos de asignación.
     </MudText>
 
     <!-- Control Panel -->
@@ -99,199 +99,257 @@
     }
     else
     {
-        <!-- MudDropContainer wraps the Kanban board area -->
-        <MudDropContainer T="ProgramacionTurnoDto" 
-                          @ref="_dropContainer"
-                          Items="AllRotationItems" 
-                          ItemsSelector="@((item, zone) => GetItemZone(item) == zone)" 
-                          ItemDropped="@((MudItemDropInfo<ProgramacionTurnoDto> dropInfo) => ItemUpdated(dropInfo))" 
-                          Class="d-flex flex-column flex-grow-1 gap-4">
-            <ChildContent>
-                <MudGrid>
-                    @for (int i = 0; i < SelectedCantidadTurnos; i++)
-                    {
-                        var index = i;
-                        var names = GetShiftNames();
-                        var currentShiftName = index < names.Count ? names[index] : "TURNO";
-                        
-                        <MudItem xs="12" md="@GetColumnWidth()">
-                            <MudCard Elevation="3" Class="h-100" Style="@GetShiftCardStyle(index)">
-                                <!-- Shift Header -->
-                                <div style="@GetShiftHeaderStyle(index)" class="d-flex flex-column gap-2">
-                                    <div class="d-flex align-center justify-between">
-                                        <div class="d-flex align-center gap-3">
-                                            <MudIcon Icon="@GetShiftIcon(index)" Style="@GetShiftIconStyle(index)" />
-                                            <div>
-                                                <MudText Typo="Typo.subtitle1" Style="font-weight: 700; font-family: 'Outfit', sans-serif;">@GetShiftTitle(index)</MudText>
-                                                <MudText Typo="Typo.caption" Style="opacity: 0.85;">@GetShiftSubtitle(index) • @GetShiftEntrada(index) - @GetShiftSalida(index)</MudText>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <!-- Horario de Entrada y Salida del Turno -->
-                                    <div class="d-flex align-center gap-2 pa-2" style="background: rgba(255,255,255,0.72); border-radius: 10px; border: 1px solid rgba(148,163,184,0.35);">
-                                        <div style="flex: 1;">
-                                            <label style="display:block; font-size: 0.68rem; font-weight: 700; color: #475569; margin-bottom: 2px;">HORA ENTRADA</label>
-                                            <input type="time"
-                                                   value="@GetShiftEntrada(index)"
-                                                   @onchange="@((ChangeEventArgs e) => SetShiftEntrada(index, e.Value?.ToString()))"
-                                                   style="width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 6px; font-size: 0.84rem; font-weight: 600; color: #1e293b; background: #ffffff;" />
-                                        </div>
-                                        <div style="flex: 1;">
-                                            <label style="display:block; font-size: 0.68rem; font-weight: 700; color: #475569; margin-bottom: 2px;">HORA SALIDA</label>
-                                            <input type="time"
-                                                   value="@GetShiftSalida(index)"
-                                                   @onchange="@((ChangeEventArgs e) => SetShiftSalida(index, e.Value?.ToString()))"
-                                                   style="width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 6px; font-size: 0.84rem; font-weight: 600; color: #1e293b; background: #ffffff;" />
-                                        </div>
-                                    </div>
-                                </div>
-                                
-                                <MudCardContent>
-                                    <!-- Supervisor Area -->
-                                    <MudText Typo="Typo.caption" Class="mb-1 d-block" Style="font-weight: 700; color: #f59e0b;">
-                                        SUPERVISOR DEL TURNO
-                                    </MudText>
-                                    <div style="position: relative;" class="mb-4">
-                                        @if (GetShiftSupervisor(index) == null)
-                                        {
-                                            <div style="position: absolute; pointer-events: none; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: #94a3b8; font-style: italic; font-size: 0.8rem; border: 1px dashed #f59e0b; border-radius: 12px; background: rgba(245, 158, 11, 0.02);" class="py-4">
-                                                Arrastre supervisor aquí
-                                            </div>
-                                        }
-                                        <MudDropZone T="ProgramacionTurnoDto" 
-                                                     Identifier="@($"supervisor_{index + 1}")" 
-                                                     Class="d-flex flex-column gap-2 pa-1" 
-                                                     Style="min-height: 64px; border: 1px dashed transparent; border-radius: 12px;" />
-                                    </div>
+        var shiftNamesForBoard = GetShiftNames();
 
-                                    <!-- Operators List -->
-                                    <MudText Typo="Typo.subtitle2" Class="mb-2" Style="font-weight: 600; color: #334155;">
-                                        Personal asignado (@GetShiftOperators(index).Count)
-                                    </MudText>
-                                    
-                                    <div style="position: relative;">
-                                        @if (!GetShiftOperators(index).Any())
-                                        {
-                                            <div style="position: absolute; pointer-events: none; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: #94a3b8; font-style: italic; font-size: 0.85rem; border: 1px dashed #cbd5e1; border-radius: 12px; background: rgba(0,0,0,0.01);" class="py-12">
-                                                Arrastre operarios aquí
-                                            </div>
-                                        }
-                                        <MudDropZone T="ProgramacionTurnoDto" 
-                                                     Identifier="@($"turno_{index + 1}")" 
-                                                     Class="d-flex flex-column gap-2 pa-2" 
-                                                     Style="min-height: 250px; max-height: 400px; overflow-y: auto; border: 1px dashed transparent; border-radius: 12px; background: rgba(0,0,0,0.01);" />
-                                    </div>
-                                </MudCardContent>
-                            </MudCard>
-                        </MudItem>
-                    }
+        <MudGrid>
+            @for (int i = 0; i < SelectedCantidadTurnos; i++)
+            {
+                var index = i;
+                var currentShiftName = index < shiftNamesForBoard.Count ? shiftNamesForBoard[index] : "Turno";
+                var supZoneId = $"supervisor_{index + 1}";
+                var turnoZoneId = $"turno_{index + 1}";
+                var currentSupervisor = GetShiftSupervisor(index);
+                var currentOperators = GetShiftOperators(index);
 
-                    <!-- Unassigned Pool (Personal Disponible) -->
-                    <MudItem xs="12" md="@GetColumnWidth()">
-                        <MudCard Elevation="3" Class="h-100" Style="border-radius: 16px; border: 1px solid #cbd5e1; background: #f8fafc; overflow: hidden;">
-                            <div style="background: linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%); padding: 12px; border-bottom: 1px solid #cbd5e1;" class="d-flex align-center justify-between">
+                <MudItem xs="12" md="@GetColumnWidth()">
+                    <MudCard Elevation="3" Class="h-100" Style="@GetShiftCardStyle(index)">
+                        <!-- Shift Header -->
+                        <div style="@GetShiftHeaderStyle(index)" class="d-flex flex-column gap-2">
+                            <div class="d-flex align-center justify-between">
                                 <div class="d-flex align-center gap-3">
-                                    <MudIcon Icon="@Icons.Material.Filled.People" Style="color: #64748b; font-size: 2rem;" />
+                                    <MudIcon Icon="@GetShiftIcon(index)" Style="@GetShiftIconStyle(index)" />
                                     <div>
-                                        <MudText Typo="Typo.subtitle1" Style="font-weight: 700; color: #334155; font-family: 'Outfit', sans-serif;">PERSONAL DISPONIBLE</MudText>
-                                        <MudText Typo="Typo.caption" Style="color: #64748b;">Operarios sin Asignar (@UnassignedOperators.Count)</MudText>
+                                        <MudText Typo="Typo.subtitle1" Style="font-weight: 700; font-family: 'Outfit', sans-serif;">@GetShiftTitle(index)</MudText>
+                                        <MudText Typo="Typo.caption" Style="opacity: 0.85;">@GetShiftSubtitle(index) • @GetShiftEntrada(index) - @GetShiftSalida(index)</MudText>
                                     </div>
                                 </div>
-                                <MudButton Variant="Variant.Filled" 
-                                           Color="Color.Primary" 
-                                           StartIcon="@Icons.Material.Filled.Add"
-                                           Size="Size.Small"
-                                           OnClick="OpenAddEmployeesDialog"
-                                           Style="text-transform: none; border-radius: 8px; font-weight: 600; box-shadow: 0 4px 6px -1px rgba(59, 130, 246, 0.2);">
-                                    Buscador
-                                </MudButton>
                             </div>
-                            
-                            <MudCardContent>
-                                <div style="position: relative;">
-                                    @if (!UnassignedOperators.Any())
-                                    {
-                                        <div style="position: absolute; pointer-events: none; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #94a3b8; font-style: italic; font-size: 0.85rem; text-align: center; border: 1px dashed #cbd5e1; border-radius: 12px;" class="py-12 px-4">
-                                            <MudIcon Icon="@Icons.Material.Filled.Inbox" Style="font-size: 2rem; color: #cbd5e1;" Class="mb-2" />
-                                            Sin personal disponible.<br/>Use el buscador para agregar.
-                                        </div>
-                                    }
-                                    <MudDropZone T="ProgramacionTurnoDto" 
-                                                 Identifier="disponible" 
-                                                 Class="d-flex flex-column gap-2 pa-2" 
-                                                 Style="min-height: 400px; max-height: 500px; overflow-y: auto; border: 1px dashed transparent; border-radius: 12px; background: rgba(0,0,0,0.01);" />
+                            <!-- Horario de Entrada y Salida del Turno -->
+                            <div class="d-flex align-center gap-2 pa-2" style="background: rgba(255,255,255,0.78); border-radius: 10px; border: 1px solid rgba(148,163,184,0.35);">
+                                <div style="flex: 1;">
+                                    <label style="display:block; font-size: 0.68rem; font-weight: 700; color: #475569; margin-bottom: 2px;">HORA ENTRADA</label>
+                                    <input type="time"
+                                           value="@GetShiftEntrada(index)"
+                                           @onchange="@((ChangeEventArgs e) => SetShiftEntrada(index, e.Value?.ToString()))"
+                                           style="width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 6px; font-size: 0.84rem; font-weight: 600; color: #1e293b; background: #ffffff;" />
                                 </div>
-                            </MudCardContent>
-                        </MudCard>
-                    </MudItem>
-                </MudGrid>
-            </ChildContent>
-            <ItemRenderer>
-                @{
-                    var isSupervisorRole = IsSupervisorPuesto(context.Puesto);
-                    var cardStyle = isSupervisorRole 
-                        ? "border-radius: 10px; border: 1px solid #fed7aa; background: #fffcf8; box-shadow: 0 2px 4px rgba(0,0,0,0.04); cursor: grab; transition: transform 0.2s, box-shadow 0.2s;" 
-                        : "border-radius: 10px; border: 1px solid #e2e8f0; background: #ffffff; box-shadow: 0 2px 4px rgba(0,0,0,0.02); cursor: grab; transition: transform 0.2s, box-shadow 0.2s;";
-                    var shiftNamesForMenu = GetShiftNames();
-                }
-                <MudCard Outlined="true" Style="@cardStyle" Class="px-3 py-2 my-1 drop-item-card">
-                    <div class="d-flex align-center justify-between">
-                        <div style="flex: 1; min-width: 0;">
-                            <div class="d-flex align-center gap-1 mb-1">
-                                @if (isSupervisorRole)
+                                <div style="flex: 1;">
+                                    <label style="display:block; font-size: 0.68rem; font-weight: 700; color: #475569; margin-bottom: 2px;">HORA SALIDA</label>
+                                    <input type="time"
+                                           value="@GetShiftSalida(index)"
+                                           @onchange="@((ChangeEventArgs e) => SetShiftSalida(index, e.Value?.ToString()))"
+                                           style="width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 6px; font-size: 0.84rem; font-weight: 600; color: #1e293b; background: #ffffff;" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <MudCardContent>
+                            <!-- Supervisor Area -->
+                            <MudText Typo="Typo.caption" Class="mb-1 d-block" Style="font-weight: 700; color: #f59e0b;">
+                                SUPERVISOR DEL TURNO
+                            </MudText>
+                            <div class="mb-4 pa-2"
+                                 style="@GetDropZoneStyle(supZoneId, true)"
+                                 @ondragover:preventDefault="true"
+                                 @ondragenter="@(() => OnDragEnterZone(supZoneId))"
+                                 @ondrop="@(() => OnDropToZone(supZoneId))">
+                                @if (currentSupervisor == null)
                                 {
-                                    <MudIcon Icon="@Icons.Material.Filled.SupervisorAccount" Size="Size.Small" Style="color: #f59e0b;" />
-                                    <MudText Typo="Typo.caption" Style="color: #f59e0b; font-weight: 700; font-size: 0.7rem;">
-                                        SUPERVISOR
-                                    </MudText>
+                                    <div style="min-height: 52px; display: flex; align-items: center; justify-content: center; color: #94a3b8; font-style: italic; font-size: 0.8rem;">
+                                        Arrastre supervisor aquí
+                                    </div>
                                 }
                                 else
                                 {
-                                    <MudIcon Icon="@Icons.Material.Filled.Person" Size="Size.Small" Style="color: #0284c7;" />
-                                    <MudText Typo="Typo.caption" Style="color: #0284c7; font-weight: 700; font-size: 0.7rem;">
-                                        OPERARIO
-                                    </MudText>
+                                    @RenderPersonCard(currentSupervisor, shiftNamesForBoard)
                                 }
                             </div>
-                            <MudText Typo="Typo.body2" Style="font-weight: 600; color: #1e293b;" class="text-truncate">
-                                @context.NombreCompleto
+
+                            <!-- Operators List -->
+                            <MudText Typo="Typo.subtitle2" Class="mb-2" Style="font-weight: 600; color: #334155;">
+                                Personal asignado (@currentOperators.Count)
                             </MudText>
-                        </div>
-                        <div class="d-flex align-center gap-1">
-                            <MudMenu Icon="@Icons.Material.Filled.DriveFileMove"
-                                     Size="Size.Small"
-                                     Color="Color.Primary"
-                                     Dense="true"
-                                     AnchorOrigin="Origin.BottomRight"
-                                     TransformOrigin="Origin.TopRight"
-                                     Title="Asignar a turno">
-                                @foreach (var sName in shiftNamesForMenu)
+
+                            <div class="d-flex flex-column gap-2 pa-2"
+                                 style="@GetDropZoneStyle(turnoZoneId, false, 250, 420)"
+                                 @ondragover:preventDefault="true"
+                                 @ondragenter="@(() => OnDragEnterZone(turnoZoneId))"
+                                 @ondrop="@(() => OnDropToZone(turnoZoneId))">
+                                @if (!currentOperators.Any())
                                 {
-                                    var targetName = sName;
-                                    <MudMenuItem OnClick="@(() => MoveOperator(context, targetName))">
-                                        Operario → @targetName
-                                    </MudMenuItem>
-                                    <MudMenuItem OnClick="@(() => AssignSupervisor(context, targetName))">
-                                        Supervisor → @targetName
-                                    </MudMenuItem>
+                                    <div style="min-height: 220px; display: flex; align-items: center; justify-content: center; color: #94a3b8; font-style: italic; font-size: 0.85rem;">
+                                        Arrastre operarios aquí
+                                    </div>
                                 }
-                                @if (!string.IsNullOrEmpty(context.Turno))
+                                else
                                 {
-                                    <MudDivider />
-                                    <MudMenuItem OnClick="@(() => MoveOperator(context, ""))">
-                                        Mover a Personal Disponible
-                                    </MudMenuItem>
+                                    @foreach (var emp in currentOperators)
+                                    {
+                                        @RenderPersonCard(emp, shiftNamesForBoard)
+                                    }
                                 }
-                            </MudMenu>
-                            <MudIconButton Icon="@Icons.Material.Filled.Delete" 
-                                           Size="Size.Small" 
-                                           Color="Color.Error" 
-                                           OnClick="@(() => RemoveOperatorCompletely(context))" 
-                                           Title="Eliminar de la programación" />
+                            </div>
+                        </MudCardContent>
+                    </MudCard>
+                </MudItem>
+            }
+
+            <!-- Unassigned Pool (Personal Disponible) -->
+            <MudItem xs="12" md="@GetColumnWidth()">
+                <MudCard Elevation="3" Class="h-100" Style="border-radius: 16px; border: 1px solid #cbd5e1; background: #f8fafc; overflow: hidden;">
+                    <div style="background: linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%); padding: 12px; border-bottom: 1px solid #cbd5e1;" class="d-flex flex-column gap-2">
+                        <div class="d-flex align-center justify-between">
+                            <div class="d-flex align-center gap-3">
+                                <MudIcon Icon="@Icons.Material.Filled.People" Style="color: #64748b; font-size: 2rem;" />
+                                <div>
+                                    <MudText Typo="Typo.subtitle1" Style="font-weight: 700; color: #334155; font-family: 'Outfit', sans-serif;">PERSONAL DISPONIBLE</MudText>
+                                    <MudText Typo="Typo.caption" Style="color: #64748b;">Operarios sin Asignar (@UnassignedOperators.Count)</MudText>
+                                </div>
+                            </div>
+                            <MudButton Variant="Variant.Filled" 
+                                       Color="Color.Primary" 
+                                       StartIcon="@Icons.Material.Filled.Add"
+                                       Size="Size.Small"
+                                       OnClick="OpenAddEmployeesDialog"
+                                       Style="text-transform: none; border-radius: 8px; font-weight: 600; box-shadow: 0 4px 6px -1px rgba(59, 130, 246, 0.2);">
+                                Buscador
+                            </MudButton>
                         </div>
+
+                        @if (UnassignedOperators.Any())
+                        {
+                            <div class="d-flex align-center gap-1 flex-wrap pt-1">
+                                <MudText Typo="Typo.caption" Style="font-weight: 700; color: #475569; margin-right: 4px;">Mover todos a:</MudText>
+                                @foreach (var sName in shiftNamesForBoard)
+                                {
+                                    var targetBulk = sName;
+                                    <MudButton Variant="Variant.Outlined"
+                                               Color="Color.Primary"
+                                               Size="Size.Small"
+                                               OnClick="@(() => MoveAllAvailableToShift(targetBulk))"
+                                               Style="text-transform: none; font-size: 0.72rem; padding: 2px 8px; border-radius: 6px; background: #ffffff;">
+                                        @targetBulk
+                                    </MudButton>
+                                }
+                            </div>
+                        }
                     </div>
+
+                    <MudCardContent>
+                        <div class="d-flex flex-column gap-2 pa-2"
+                             style="@GetDropZoneStyle("disponible", false, 360, 500)"
+                             @ondragover:preventDefault="true"
+                             @ondragenter="@(() => OnDragEnterZone("disponible"))"
+                             @ondrop="@(() => OnDropToZone("disponible"))">
+                            @if (!UnassignedOperators.Any())
+                            {
+                                <div style="min-height: 320px; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #94a3b8; font-style: italic; font-size: 0.85rem; text-align: center;" class="px-4">
+                                    <MudIcon Icon="@Icons.Material.Filled.Inbox" Style="font-size: 2rem; color: #cbd5e1;" Class="mb-2" />
+                                    Sin personal disponible.<br/>Use el botón <b>+ Buscador</b> para agregar.
+                                </div>
+                            }
+                            else
+                            {
+                                @foreach (var emp in UnassignedOperators)
+                                {
+                                    @RenderPersonCard(emp, shiftNamesForBoard)
+                                }
+                            }
+                        </div>
+                    </MudCardContent>
                 </MudCard>
-            </ItemRenderer>
-        </MudDropContainer>
+            </MudItem>
+        </MudGrid>
     }
 </MudContainer>
+
+@code {
+    private RenderFragment RenderPersonCard(ProgramacionTurnoDto person, List<string> shiftNamesForMenu) => __builder =>
+    {
+        var isSupervisorRole = IsSupervisorPuesto(person.Puesto) && !string.IsNullOrEmpty(person.Turno);
+        var cardStyle = isSupervisorRole
+            ? "border-radius: 10px; border: 1px solid #f59e0b; background: #fffbeb; box-shadow: 0 2px 4px rgba(0,0,0,0.05); cursor: grab;"
+            : "border-radius: 10px; border: 1px solid #cbd5e1; background: #ffffff; box-shadow: 0 2px 4px rgba(0,0,0,0.04); cursor: grab;";
+
+        <div @key="person.EmpleadoId"
+             draggable="true"
+             @ondragstart="@(() => OnDragStart(person))"
+             @ondragend="OnDragEnd"
+             style="@cardStyle"
+             class="px-3 py-2">
+            <div class="d-flex align-center justify-between gap-2">
+                <div style="flex: 1; min-width: 0;">
+                    <div class="d-flex align-center gap-1 mb-1">
+                        @if (isSupervisorRole)
+                        {
+                            <MudIcon Icon="@Icons.Material.Filled.SupervisorAccount" Size="Size.Small" Style="color: #d97706;" />
+                            <MudText Typo="Typo.caption" Style="color: #d97706; font-weight: 700; font-size: 0.7rem;">
+                                SUPERVISOR • @person.HoraEntrada - @person.HoraSalida
+                            </MudText>
+                        }
+                        else
+                        {
+                            <MudIcon Icon="@Icons.Material.Filled.Person" Size="Size.Small" Style="color: #0284c7;" />
+                            <MudText Typo="Typo.caption" Style="color: #0284c7; font-weight: 700; font-size: 0.7rem;">
+                                @(string.IsNullOrEmpty(person.Turno) ? "SIN TURNO ASIGNADO" : $"{person.Turno.ToUpper()} • {person.HoraEntrada} - {person.HoraSalida}")
+                            </MudText>
+                        }
+                    </div>
+                    <MudText Typo="Typo.body2" Style="font-weight: 600; color: #1e293b;" class="text-truncate">
+                        @person.NombreCompleto
+                    </MudText>
+                </div>
+
+                <div class="d-flex align-center gap-1">
+                    <MudMenu Icon="@Icons.Material.Filled.DriveFileMove"
+                             Size="Size.Small"
+                             Color="Color.Primary"
+                             Dense="true"
+                             AnchorOrigin="Origin.BottomRight"
+                             TransformOrigin="Origin.TopRight"
+                             Title="Asignar a turno">
+                        @foreach (var sName in shiftNamesForMenu)
+                        {
+                            var targetName = sName;
+                            <MudMenuItem OnClick="@(() => MoveOperator(person, targetName))">
+                                Operario → @targetName
+                            </MudMenuItem>
+                            <MudMenuItem OnClick="@(() => AssignSupervisor(person, targetName))">
+                                Supervisor → @targetName
+                            </MudMenuItem>
+                        }
+                        @if (!string.IsNullOrEmpty(person.Turno))
+                        {
+                            <MudDivider />
+                            <MudMenuItem OnClick="@(() => MoveOperator(person, ""))">
+                                Mover a Personal Disponible
+                            </MudMenuItem>
+                        }
+                    </MudMenu>
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                   Size="Size.Small"
+                                   Color="Color.Error"
+                                   OnClick="@(() => RemoveOperatorCompletely(person))"
+                                   Title="Quitar de la lista" />
+                </div>
+            </div>
+
+            @if (string.IsNullOrEmpty(person.Turno))
+            {
+                <div class="d-flex align-center gap-1 flex-wrap mt-2 pt-1" style="border-top: 1px dashed #e2e8f0;">
+                    @foreach (var sName in shiftNamesForMenu)
+                    {
+                        var targetQuick = sName;
+                        <MudButton Variant="Variant.Outlined"
+                                   Color="Color.Primary"
+                                   Size="Size.Small"
+                                   OnClick="@(() => MoveOperator(person, targetQuick))"
+                                   Style="text-transform: none; font-size: 0.72rem; padding: 1px 8px; min-width: 0; border-radius: 6px;">
+                            → @targetQuick
+                        </MudButton>
+                    }
+                </div>
+            }
+        </div>
+    };
+}

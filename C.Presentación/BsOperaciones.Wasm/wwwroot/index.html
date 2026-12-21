@@ -70,6 +70,16 @@
     <!-- Registro de Service Worker PWA y Manejo Global de Instalación -->
     <script>
         if ('serviceWorker' in navigator) {
+            const hadPreviousController = !!navigator.serviceWorker.controller;
+            let swRefreshing = false;
+            navigator.serviceWorker.addEventListener('controllerchange', () => {
+                if (!hadPreviousController || swRefreshing) return;
+                const lastReload = parseInt(sessionStorage.getItem('bs_sw_reload_ts') || '0', 10);
+                if (Date.now() - lastReload < 15000) return;
+                swRefreshing = true;
+                sessionStorage.setItem('bs_sw_reload_ts', Date.now().toString());
+                window.location.reload();
+            });
             navigator.serviceWorker.register('service-worker.js', { updateViaCache: 'none' }).then(reg => {
                 console.log('Service Worker Busser Tablet registrado con éxito:', reg.scope);
                 reg.update();
