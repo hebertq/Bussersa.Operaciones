@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
@@ -121,6 +122,9 @@ namespace BsOperaciones.Pages.Operaciones.ConsultaFacturacion
                         int numSemana = ((iniSemFila - inicioSemBase).Days / 7) + 1;
                         decimal hLaboradas = CalcularHorasEfectivasFila(x.entrada_movimiento, x.salida_movimiento, x.horas_totales, x.horas_extras);
 
+                        var ticketsHe = ExtraerTicketsHeAutorizadas(x.tareas_he_autorizadas, x.ticket_autorizacion_id, x.regla_aplicada);
+                        string tareasHeTexto = ticketsHe.Any() ? string.Join(", ", ticketsHe.Select(id => $"#{id}")) : string.Empty;
+
                         return new ReporteCierreMarcadasDetalle
                         {
                             Semana = $"Semana {numSemana}",
@@ -142,10 +146,16 @@ namespace BsOperaciones.Pages.Operaciones.ConsultaFacturacion
                             HorasNormalesDb = x.horas_normales_cobrables,
                             HorasExtrasDb = x.horas_extras_cobrables,
                             ReglaAplicadaDb = x.regla_aplicada ?? string.Empty,
-                            HorasExtrasAutorizadas = x.horas_extras_autorizadas,
+                            HorasExtrasAutorizadas = x.horas_extras_autorizadas > 0
+                                ? x.horas_extras_autorizadas
+                                : (ticketsHe.Any() ? x.horas_extras_cobrables : 0m),
                             AutorizadoPor = x.autorizado_por ?? string.Empty,
-                            TicketAutorizacionId = x.ticket_autorizacion_id,
-                            EstadoAutorizacionHe = x.estado_autorizacion_he ?? string.Empty,
+                            TicketAutorizacionId = x.ticket_autorizacion_id ?? (ticketsHe.Any() ? ticketsHe[0] : null),
+                            TareasHeAutorizadas = tareasHeTexto,
+                            TicketsHeIds = ticketsHe,
+                            EstadoAutorizacionHe = !string.IsNullOrWhiteSpace(x.estado_autorizacion_he)
+                                ? x.estado_autorizacion_he
+                                : (ticketsHe.Any() ? "AUTORIZADA" : string.Empty),
                             TokenReciboHe = x.token_recibo_he ?? string.Empty,
                             Turno = DeterminarTurnoOperativo(operacionId, x.entrada_movimiento, x.salida_movimiento, x.regla_aplicada)
                         };
@@ -1019,11 +1029,14 @@ namespace BsOperaciones.Pages.Operaciones.ConsultaFacturacion
                     Extras_Marcadas = x.horas_extras,
                     Horas_Cobrables = x.HorasNormalesCobrables,
                     Extras_Cobrables = x.HorasExtrasCobrables,
+                    Tarea_HE_Autorizada = x.TareasHeAutorizadas,
                     Total_Cobrable = x.HorasNormalesCobrables + x.HorasExtrasCobrables,
                     Regla_Aplicada = x.ReglaAplicada,
                     Estado_Autorizacion_HE = string.IsNullOrWhiteSpace(x.EstadoAutorizacionHe) ? "N/A" : x.EstadoAutorizacionHe,
                     Horas_Extras_Autorizadas = x.HorasExtrasAutorizadas,
-                    Ticket_Autorizacion = x.TicketAutorizacionId.HasValue ? $"#{x.TicketAutorizacionId.Value}" : "",
+                    Ticket_Autorizacion = !string.IsNullOrWhiteSpace(x.TareasHeAutorizadas)
+                        ? x.TareasHeAutorizadas
+                        : (x.TicketAutorizacionId.HasValue ? $"#{x.TicketAutorizacionId.Value}" : ""),
                     Autorizado_Por = x.AutorizadoPor
                 }).ToList();
 
@@ -1119,6 +1132,41 @@ namespace BsOperaciones.Pages.Operaciones.ConsultaFacturacion
             return DeterminarTurnoSegunLeyNicaragua(entradaStr, salidaStr);
         }
 
+        private static readonly Regex _regexTicketHe = new(@"#(\d{4,})", RegexOptions.Compiled);
+
+        public static List<int> ExtraerTicketsHeAutorizadas(string? tareasHeAutorizadas, int? ticketAutorizacionId, string? reglaAplicada)
+        {
+            var ids = new List<int>();
+            if (!string.IsNullOrWhiteSpace(tareasHeAutorizadas))
+            {
+                foreach (Match m in _regexTicketHe.Matches(tareasHeAutorizadas))
+                {
+                    if (int.TryParse(m.Groups[1].Value, out int tid) && tid > 0 && !ids.Contains(tid))
+                    {
+                        ids.Add(tid);
+                    }
+                }
+            }
+
+            if (ticketAutorizacionId.HasValue && ticketAutorizacionId.Value > 0 && !ids.Contains(ticketAutorizacionId.Value))
+            {
+                ids.Add(ticketAutorizacionId.Value);
+            }
+
+            if (!ids.Any() && !string.IsNullOrWhiteSpace(reglaAplicada) && reglaAplicada.Contains("H.E. Autorizada", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (Match m in _regexTicketHe.Matches(reglaAplicada))
+                {
+                    if (int.TryParse(m.Groups[1].Value, out int tid) && tid > 0 && !ids.Contains(tid))
+                    {
+                        ids.Add(tid);
+                    }
+                }
+            }
+
+            return ids;
+        }
+
         protected Func<ConsolidadoCierre, bool> _filterMaestro => x => string.IsNullOrWhiteSpace(_searchMaestro) ||
             (x.Area != null && x.Area.Contains(_searchMaestro, StringComparison.OrdinalIgnoreCase)) ||
             (x.Cargo != null && x.Cargo.Contains(_searchMaestro, StringComparison.OrdinalIgnoreCase)) ||
@@ -1130,6 +1178,7 @@ namespace BsOperaciones.Pages.Operaciones.ConsultaFacturacion
             (x.Turno != null && x.Turno.Contains(_searchDetalle, StringComparison.OrdinalIgnoreCase)) ||
             (x.area_nombre != null && x.area_nombre.Contains(_searchDetalle, StringComparison.OrdinalIgnoreCase)) ||
             (!string.IsNullOrWhiteSpace(x.AutorizadoPor) && x.AutorizadoPor.Contains(_searchDetalle, StringComparison.OrdinalIgnoreCase)) ||
+            (!string.IsNullOrWhiteSpace(x.TareasHeAutorizadas) && x.TareasHeAutorizadas.Contains(_searchDetalle, StringComparison.OrdinalIgnoreCase)) ||
             (x.TicketAutorizacionId.HasValue && x.TicketAutorizacionId.Value.ToString().Contains(_searchDetalle));
     }
 }

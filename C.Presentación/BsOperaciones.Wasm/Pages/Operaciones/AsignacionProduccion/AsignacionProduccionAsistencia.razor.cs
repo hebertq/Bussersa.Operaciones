@@ -115,11 +115,32 @@ namespace BsOperaciones.Pages.Operaciones.AsignacionProduccion
                         (m.nombre_empleado != null && m.nombre_empleado.Contains(filtroDetalle, StringComparison.InvariantCultureIgnoreCase)) ||
                         (m.cargo != null && m.cargo.Contains(filtroDetalle, StringComparison.InvariantCultureIgnoreCase)) ||
                         (m.area_nombre != null && m.area_nombre.Contains(filtroDetalle, StringComparison.InvariantCultureIgnoreCase)) ||
-                        (m.numero_asignacion_produccion != null && m.numero_asignacion_produccion.Contains(filtroDetalle, StringComparison.InvariantCultureIgnoreCase)));
+                        (m.numero_asignacion_produccion != null && m.numero_asignacion_produccion.Contains(filtroDetalle, StringComparison.InvariantCultureIgnoreCase)) ||
+                        (m.regla_aplicada != null && m.regla_aplicada.Contains(filtroDetalle, StringComparison.InvariantCultureIgnoreCase)));
                 }
 
                 return query;
             }
+        }
+
+        private static readonly System.Text.RegularExpressions.Regex _regexTicketHeAsignacion = new(@"#(\d{4,})", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        protected static List<int> ObtenerTicketsHeDeRegla(string? reglaAplicada)
+        {
+            var ids = new List<int>();
+            if (string.IsNullOrWhiteSpace(reglaAplicada) || !reglaAplicada.Contains("H.E. Autorizada", StringComparison.OrdinalIgnoreCase))
+            {
+                return ids;
+            }
+
+            foreach (System.Text.RegularExpressions.Match m in _regexTicketHeAsignacion.Matches(reglaAplicada))
+            {
+                if (int.TryParse(m.Groups[1].Value, out int tid) && tid > 0 && !ids.Contains(tid))
+                {
+                    ids.Add(tid);
+                }
+            }
+            return ids;
         }
 
         // Pestaña 2: Catálogo de Variantes

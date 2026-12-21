@@ -418,6 +418,7 @@
                         <MudTh>Turno</MudTh>
                         <MudTh Style="text-align: right;">Horas Ord</MudTh>
                         <MudTh Style="text-align: right;">Horas Ext</MudTh>
+                        <MudTh>Tarea H.E.</MudTh>
                         <MudTh Style="text-align: right;">Total Horas</MudTh>
                         <MudTh>Estado Asignación</MudTh>
                         <MudTh>Lote / N° Asignación</MudTh>
@@ -464,6 +465,28 @@
                         </MudTd>
                         <MudTd DataLabel="Horas Ord" Style="text-align: right;">@context.horas_ordinarias.ToString("N2")</MudTd>
                         <MudTd DataLabel="Horas Ext" Style="text-align: right;">@context.horas_extras.ToString("N2")</MudTd>
+                        <MudTd DataLabel="Tarea H.E.">
+                            @{
+                                var ticketsFila = ObtenerTicketsHeDeRegla(context.regla_aplicada);
+                            }
+                            @if (ticketsFila.Any())
+                            {
+                                <div class="d-flex align-center gap-1 flex-wrap">
+                                    @foreach (var tid in ticketsFila)
+                                    {
+                                        <a href="@($"https://helpdesk.bussersa.com/issues/{tid}")" target="_blank"
+                                           class="badge bg-primary text-white fw-bold text-decoration-none px-2 py-1"
+                                           style="font-size: 11px;" title="@($"Ver tarea de horas extras #{tid} en Helpdesk")">
+                                            #@tid
+                                        </a>
+                                    }
+                                </div>
+                            }
+                            else
+                            {
+                                <span class="text-muted">—</span>
+                            }
+                        </MudTd>
                         <MudTd DataLabel="Total" Style="text-align: right; font-weight: bold;">@context.horas_totales.ToString("N2")</MudTd>
                         <MudTd DataLabel="Estado">
                             @if (context.asignado_produccion)

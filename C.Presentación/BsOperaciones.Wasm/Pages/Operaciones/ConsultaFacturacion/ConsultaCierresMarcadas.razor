@@ -362,6 +362,27 @@
                             }
                         </CellTemplate>
                     </TemplateColumn>
+                    <TemplateColumn Title="Tarea H.E.">
+                        <CellTemplate>
+                            @if (context.Item.TicketsHeIds != null && context.Item.TicketsHeIds.Any())
+                            {
+                                <div class="d-flex align-center gap-1 flex-wrap">
+                                    @foreach (var tid in context.Item.TicketsHeIds)
+                                    {
+                                        <a href="@($"https://helpdesk.bussersa.com/issues/{tid}")" target="_blank"
+                                           class="badge bg-primary text-white fw-bold text-decoration-none px-2 py-1"
+                                           style="font-size: 11.5px;" title="@($"Ver tarea de horas extras #{tid} en Helpdesk")">
+                                            #@tid
+                                        </a>
+                                    }
+                                </div>
+                            }
+                            else
+                            {
+                                <span class="text-muted small">—</span>
+                            }
+                        </CellTemplate>
+                    </TemplateColumn>
                     <TemplateColumn Title="Regla Cobro">
                         <CellTemplate>
                             <span class="badge bg-light text-dark border small" title="@context.Item.ReglaAplicada">@context.Item.ReglaAplicada</span>
@@ -369,20 +390,17 @@
                     </TemplateColumn>
                     <TemplateColumn Title="Autorización H.E.">
                         <CellTemplate>
-                            @if (context.Item.HorasExtrasAutorizadas > 0 || !string.IsNullOrWhiteSpace(context.Item.EstadoAutorizacionHe))
+                            @if (context.Item.HorasExtrasAutorizadas > 0 || !string.IsNullOrWhiteSpace(context.Item.EstadoAutorizacionHe) || (context.Item.TicketsHeIds != null && context.Item.TicketsHeIds.Any()))
                             {
-                                bool aprobada = context.Item.EstadoAutorizacionHe == "AUTORIZADA" || context.Item.EstadoAutorizacionHe == "RESUELTA";
+                                bool aprobada = string.IsNullOrWhiteSpace(context.Item.EstadoAutorizacionHe)
+                                    || context.Item.EstadoAutorizacionHe == "AUTORIZADA"
+                                    || context.Item.EstadoAutorizacionHe == "RESUELTA";
+                                decimal hMostrar = context.Item.HorasExtrasAutorizadas > 0 ? context.Item.HorasExtrasAutorizadas : context.Item.HorasExtrasCobrables;
                                 <div class="d-flex flex-column gap-1 py-1">
                                     <div class="d-flex align-center gap-1 flex-wrap">
                                         <span class="badge @(aprobada ? "bg-success" : "bg-warning text-dark") fw-bold" style="font-size: 10.5px;">
-                                            @(aprobada ? "✓ AUTORIZADA" : "⏳ PENDIENTE") (@context.Item.HorasExtrasAutorizadas.ToString("N2")h)
+                                            @(aprobada ? "✓ AUTORIZADA" : "⏳ PENDIENTE") (@hMostrar.ToString("N2")h)
                                         </span>
-                                        @if (context.Item.TicketAutorizacionId.HasValue && context.Item.TicketAutorizacionId.Value > 0)
-                                        {
-                                            <a href="@($"https://helpdesk.bussersa.com/issues/{context.Item.TicketAutorizacionId.Value}")" target="_blank" class="badge bg-primary text-white text-decoration-none" style="font-size: 10px;" title="Ver ticket en Helpdesk">
-                                                #@context.Item.TicketAutorizacionId.Value
-                                            </a>
-                                        }
                                         @if (!string.IsNullOrWhiteSpace(context.Item.TokenReciboHe))
                                         {
                                             <a href="@($"/recibo-horas-extras/{context.Item.TokenReciboHe}")" target="_blank" class="badge bg-dark text-white text-decoration-none" style="font-size: 10px;" title="Abrir / Imprimir recibo oficial firmado">
