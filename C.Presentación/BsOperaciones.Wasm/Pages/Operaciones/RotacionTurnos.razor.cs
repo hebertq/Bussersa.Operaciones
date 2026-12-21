@@ -54,9 +54,33 @@ namespace BsOperaciones.Pages.Operaciones
         }
 
         private bool IsLoading { get; set; } = false;
+        private MudDropContainer<ProgramacionTurnoDto>? _dropContainer;
+        private bool _pendingDropRefresh = false;
 
         // Single unifed collection for all employees in the screen
         private List<ProgramacionTurnoDto> AllRotationItems { get; set; } = new();
+
+        protected override void OnAfterRender(bool firstRender)
+        {
+            base.OnAfterRender(firstRender);
+            if (_pendingDropRefresh && _dropContainer != null)
+            {
+                _pendingDropRefresh = false;
+                _dropContainer.Refresh();
+            }
+        }
+
+        private void RefreshDropContainer()
+        {
+            AllRotationItems = AllRotationItems.ToList();
+            _pendingDropRefresh = true;
+            StateHasChanged();
+            _dropContainer?.Refresh();
+        }
+
+        private static bool IsSupervisorPuesto(string? puesto) =>
+            !string.IsNullOrWhiteSpace(puesto) &&
+            puesto.Contains("Supervisor", StringComparison.OrdinalIgnoreCase);
 
         // Computed properties to filter items dynamically based on their zone
         private List<ProgramacionTurnoDto> UnassignedOperators => AllRotationItems.Where(x => GetItemZone(x) == "disponible").ToList();
@@ -93,13 +117,13 @@ namespace BsOperaciones.Pages.Operaciones
             else
             {
                 ClearAllLists();
-                StateHasChanged();
+                RefreshDropContainer();
             }
         }
 
         private void ClearAllLists()
         {
-            AllRotationItems.Clear();
+            AllRotationItems = new List<ProgramacionTurnoDto>();
         }
 
         private void OnCantidadTurnosChanged()
@@ -125,7 +149,7 @@ namespace BsOperaciones.Pages.Operaciones
             // Sync shift names on existing lists
             UpdateShiftNamesOnAssignedOperators();
             SyncSupervisorsForShifts();
-            StateHasChanged();
+            RefreshDropContainer();
         }
 
         private void UpdateShiftNamesOnAssignedOperators()
@@ -193,7 +217,7 @@ namespace BsOperaciones.Pages.Operaciones
             finally
             {
                 IsLoading = false;
-                StateHasChanged();
+                RefreshDropContainer();
             }
         }
 
@@ -206,7 +230,7 @@ namespace BsOperaciones.Pages.Operaciones
             }
 
             var names = GetShiftNames();
-            bool isSupervisor = item.Puesto == "Supervisor de personal";
+            bool isSupervisor = IsSupervisorPuesto(item.Puesto);
 
             if (item.Turno == names[0])
             {
@@ -277,7 +301,7 @@ namespace BsOperaciones.Pages.Operaciones
             }
 
             SyncSupervisorsForShifts();
-            StateHasChanged();
+            RefreshDropContainer();
         }
 
         private void SyncSupervisorsForShifts()
@@ -289,7 +313,7 @@ namespace BsOperaciones.Pages.Operaciones
 
             foreach (var item in AllRotationItems)
             {
-                if (item.Puesto != "Supervisor de personal")
+                if (!IsSupervisorPuesto(item.Puesto))
                 {
                     if (item.Turno == names[0]) item.SupervisorId = shift1SupId;
                     else if (names.Count > 1 && item.Turno == names[1]) item.SupervisorId = shift2SupId;
@@ -325,7 +349,7 @@ namespace BsOperaciones.Pages.Operaciones
             }
 
             SyncSupervisorsForShifts();
-            StateHasChanged();
+            RefreshDropContainer();
         }
 
         private void AssignSupervisor(ProgramacionTurnoDto op, string targetShift)
@@ -348,7 +372,7 @@ namespace BsOperaciones.Pages.Operaciones
             op.SupervisorId = null;
 
             SyncSupervisorsForShifts();
-            StateHasChanged();
+            RefreshDropContainer();
         }
 
         private void UnassignSupervisor(int index)
@@ -364,14 +388,14 @@ namespace BsOperaciones.Pages.Operaciones
             }
 
             SyncSupervisorsForShifts();
-            StateHasChanged();
+            RefreshDropContainer();
         }
 
         private void RemoveOperatorCompletely(ProgramacionTurnoDto op)
         {
             AllRotationItems.Remove(op);
             SyncSupervisorsForShifts();
-            StateHasChanged();
+            RefreshDropContainer();
         }
 
         private void SwapSupervisors()
@@ -401,12 +425,22 @@ namespace BsOperaciones.Pages.Operaciones
 
             SyncSupervisorsForShifts();
             Snackbar.Add("Supervisores rotados. Recuerde guardar la programación.", Severity.Info);
-            StateHasChanged();
+            RefreshDropContainer();
         }
 
         private async Task SaveChanges()
         {
             if (!SelectedMonday.HasValue || !SelectedOperacionId.HasValue) return;
+
+            var pendingUnassigned = AllRotationItems
+                .Where(x => string.IsNullOrEmpty(x.Turno))
+                .ToList();
+
+            if (pendingUnassigned.Count == AllRotationItems.Count && AllRotationItems.Any())
+            {
+                Snackbar.Add("Asigne al menos un colaborador de 'Personal Disponible' a un turno antes de guardar.", Severity.Warning);
+                return;
+            }
 
             IsLoading = true;
             StateHasChanged();
@@ -449,6 +483,20 @@ namespace BsOperaciones.Pages.Operaciones
                 {
                     Snackbar.Add("Programación de turnos guardada exitosamente.", Severity.Success);
                     await LoadWeekSchedule(SelectedMonday.Value);
+
+                    if (pendingUnassigned.Any())
+                    {
+                        var reloaded = AllRotationItems.ToList();
+                        foreach (var u in pendingUnassigned)
+                        {
+                            if (!reloaded.Any(r => r.EmpleadoId == u.EmpleadoId))
+                            {
+                                reloaded.Add(u);
+                            }
+                        }
+                        AllRotationItems = reloaded;
+                        RefreshDropContainer();
+                    }
                 }
                 else
                 {
@@ -462,7 +510,7 @@ namespace BsOperaciones.Pages.Operaciones
             finally
             {
                 IsLoading = false;
-                StateHasChanged();
+                RefreshDropContainer();
             }
         }
 
@@ -574,23 +622,30 @@ namespace BsOperaciones.Pages.Operaciones
 
         private async Task OpenAddEmployeesDialog()
         {
+            var parameters = new DialogParameters
+            {
+                ["PreferredDepartmentId"] = SelectedOperacionId,
+                ["PreferredOperationName"] = OperacionesList.FirstOrDefault(x => x.id == SelectedOperacionId)?.nombre,
+                ["ExistingEmployeeIds"] = AllRotationItems.Select(x => x.EmpleadoId).ToHashSet()
+            };
             var options = new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.Medium, FullWidth = true };
-            var dialog = DialogService.Show<DialogAddEmployeesToRotation>("Buscar y Agregar Personal", options);
+            var dialog = DialogService.Show<DialogAddEmployeesToRotation>("Buscar y Agregar Personal", parameters, options);
             var result = await dialog.Result;
             if (!result.Canceled && result.Data is List<OdooEmployeeDto> selectedEmployees)
             {
+                var updatedList = AllRotationItems.ToList();
                 int countAdded = 0;
                 foreach (var emp in selectedEmployees)
                 {
-                    bool alreadyAssigned = AllRotationItems.Any(o => o.EmpleadoId == emp.Id);
+                    bool alreadyAssigned = updatedList.Any(o => o.EmpleadoId == emp.Id);
 
                     if (!alreadyAssigned)
                     {
-                        AllRotationItems.Add(new ProgramacionTurnoDto
+                        updatedList.Add(new ProgramacionTurnoDto
                         {
                             EmpleadoId = emp.Id,
-                            NombreCompleto = emp.Name,
-                            Puesto = emp.JobTitle == "Supervisor de personal" ? "Supervisor de personal" : "Operador de almacen",
+                            NombreCompleto = emp.Name ?? $"Colaborador #{emp.Id}",
+                            Puesto = IsSupervisorPuesto(emp.JobTitle) ? "Supervisor de personal" : "Operador de almacen",
                             Turno = "",
                             SupervisorId = null
                         });
@@ -600,8 +655,9 @@ namespace BsOperaciones.Pages.Operaciones
 
                 if (countAdded > 0)
                 {
-                    Snackbar.Add($"Se agregaron {countAdded} empleados al listado disponible.", Severity.Success);
-                    StateHasChanged();
+                    AllRotationItems = updatedList;
+                    Snackbar.Add($"Se agregaron {countAdded} colaborador(es) a Personal Disponible.", Severity.Success);
+                    RefreshDropContainer();
                 }
                 else
                 {

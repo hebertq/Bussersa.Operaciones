@@ -11,7 +11,7 @@
             Catálogo de Personal Activo
         </MudText>
         <MudText Typo="Typo.caption" Style="color: #64748b;">
-            Busque y seleccione operarios o supervisores de cualquier departamento para agregarlos a la programación semanal.
+            Busque y seleccione operarios o supervisores activos para agregarlos a la programación semanal.
         </MudText>
     </TitleContent>
     <DialogContent>
@@ -23,7 +23,7 @@
         }
         else
         {
-            <MudTable Items="Employees" 
+            <MudTable Items="FilteredAvailableEmployees" 
                       MultiSelection="true" 
                       @bind-SelectedItems="SelectedItems"
                       Hover="true" 
@@ -34,9 +34,16 @@
                       FixedHeader="true"
                       Height="400px">
                 <ToolBarContent>
+                    @if (!string.IsNullOrWhiteSpace(PreferredOperationName))
+                    {
+                        <MudSwitch T="bool"
+                                   @bind-Value="OnlyPreferredOperation"
+                                   Color="Color.Primary"
+                                   Label="@($"Solo {PreferredOperationName} + Supervisores")" />
+                    }
                     <MudSpacer />
                     <MudTextField @bind-Value="SearchString" 
-                                  Placeholder="Buscar por nombre, cargo o departamento..." 
+                                  Placeholder="Buscar por código, nombre, cargo o departamento..." 
                                   Adornment="Adornment.Start" 
                                   AdornmentIcon="@Icons.Material.Filled.Search" 
                                   IconSize="Size.Medium" 
@@ -47,15 +54,17 @@
                                   Margin="Margin.Dense" />
                 </ToolBarContent>
                 <HeaderContent>
+                    <MudTh Style="font-weight: 700;">Código</MudTh>
                     <MudTh Style="font-weight: 700;">Nombre</MudTh>
                     <MudTh Style="font-weight: 700;">Cargo</MudTh>
                     <MudTh Style="font-weight: 700;">Departamento/Operación (Odoo)</MudTh>
                 </HeaderContent>
                 <RowTemplate>
+                    <MudTd DataLabel="Código" Style="font-weight: 600; color: #475569;">#@context.CodigoEmpleado</MudTd>
                     <MudTd DataLabel="Nombre" Style="font-weight: 600; color: #1e293b;">@context.Name</MudTd>
                     <MudTd DataLabel="Cargo">
                         <MudChip T="string" Color="@GetJobChipColor(context.JobTitle)" Size="Size.Small" Style="font-weight: 600;">
-                            @context.JobTitle
+                            @(string.IsNullOrWhiteSpace(context.JobTitle) ? "Operador de almacen" : context.JobTitle)
                         </MudChip>
                     </MudTd>
                     <MudTd DataLabel="Departamento">@(string.IsNullOrEmpty(context.DepartmentName) ? "Sin Departamento" : context.DepartmentName)</MudTd>
@@ -80,11 +89,23 @@
 
 @code {
     [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public int? PreferredDepartmentId { get; set; }
+    [Parameter] public string? PreferredOperationName { get; set; }
+    [Parameter] public HashSet<int> ExistingEmployeeIds { get; set; } = new();
 
     private bool IsLoading { get; set; } = true;
     private List<OdooEmployeeDto> Employees { get; set; } = new();
     private HashSet<OdooEmployeeDto> SelectedItems { get; set; } = new();
     private string SearchString { get; set; } = string.Empty;
+    private bool OnlyPreferredOperation { get; set; } = false;
+
+    private IEnumerable<OdooEmployeeDto> FilteredAvailableEmployees =>
+        Employees
+            .Where(e => ExistingEmployeeIds == null || !ExistingEmployeeIds.Contains(e.Id))
+            .Where(e => !OnlyPreferredOperation || MatchesPreferredOperation(e) || IsSupervisor(e.JobTitle))
+            .OrderByDescending(MatchesPreferredOperation)
+            .ThenByDescending(e => IsSupervisor(e.JobTitle))
+            .ThenBy(e => e.Name);
 
     protected override async Task OnInitializedAsync()
     {
@@ -95,6 +116,10 @@
             if (!result.Respuesta.ExisteError && result.Model != null)
             {
                 Employees = result.Model.ToList();
+                if (PreferredDepartmentId.HasValue && Employees.Any(MatchesPreferredOperation))
+                {
+                    OnlyPreferredOperation = true;
+                }
             }
             else
             {
@@ -111,22 +136,40 @@
         }
     }
 
-    private bool FilterFunc(OdooEmployeeDto emp)
+    private bool MatchesPreferredOperation(OdooEmployeeDto emp)
     {
-        if (string.IsNullOrWhiteSpace(SearchString))
+        if (PreferredDepartmentId.HasValue && emp.DepartmentId == PreferredDepartmentId.Value)
             return true;
-        if (emp.Name.Contains(SearchString, StringComparison.OrdinalIgnoreCase))
-            return true;
-        if (emp.JobTitle.Contains(SearchString, StringComparison.OrdinalIgnoreCase))
-            return true;
-        if (emp.DepartmentName != null && emp.DepartmentName.Contains(SearchString, StringComparison.OrdinalIgnoreCase))
+        if (!string.IsNullOrWhiteSpace(PreferredOperationName) &&
+            !string.IsNullOrWhiteSpace(emp.DepartmentName) &&
+            emp.DepartmentName.Contains(PreferredOperationName, StringComparison.OrdinalIgnoreCase))
             return true;
         return false;
     }
 
-    private Color GetJobChipColor(string jobTitle)
+    private static bool IsSupervisor(string? jobTitle) =>
+        !string.IsNullOrWhiteSpace(jobTitle) &&
+        jobTitle.Contains("Supervisor", StringComparison.OrdinalIgnoreCase);
+
+    private bool FilterFunc(OdooEmployeeDto emp)
     {
-        return jobTitle == "Supervisor de personal" ? Color.Warning : Color.Info;
+        if (string.IsNullOrWhiteSpace(SearchString))
+            return true;
+        var term = SearchString.Trim().TrimStart('#');
+        if (emp.CodigoEmpleado.ToString().Contains(term, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (!string.IsNullOrEmpty(emp.Name) && emp.Name.Contains(term, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (!string.IsNullOrEmpty(emp.JobTitle) && emp.JobTitle.Contains(term, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (!string.IsNullOrEmpty(emp.DepartmentName) && emp.DepartmentName.Contains(term, StringComparison.OrdinalIgnoreCase))
+            return true;
+        return false;
+    }
+
+    private Color GetJobChipColor(string? jobTitle)
+    {
+        return IsSupervisor(jobTitle) ? Color.Warning : Color.Info;
     }
 
     private void Cancel() => MudDialog.Cancel();

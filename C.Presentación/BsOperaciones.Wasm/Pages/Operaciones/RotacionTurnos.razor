@@ -101,6 +101,7 @@
     {
         <!-- MudDropContainer wraps the Kanban board area -->
         <MudDropContainer T="ProgramacionTurnoDto" 
+                          @ref="_dropContainer"
                           Items="AllRotationItems" 
                           ItemsSelector="@((item, zone) => GetItemZone(item) == zone)" 
                           ItemDropped="@((MudItemDropInfo<ProgramacionTurnoDto> dropInfo) => ItemUpdated(dropInfo))" 
@@ -208,10 +209,11 @@
             </ChildContent>
             <ItemRenderer>
                 @{
-                    var isSupervisorRole = context.Puesto == "Supervisor de personal";
+                    var isSupervisorRole = IsSupervisorPuesto(context.Puesto);
                     var cardStyle = isSupervisorRole 
                         ? "border-radius: 10px; border: 1px solid #fed7aa; background: #fffcf8; box-shadow: 0 2px 4px rgba(0,0,0,0.04); cursor: grab; transition: transform 0.2s, box-shadow 0.2s;" 
                         : "border-radius: 10px; border: 1px solid #e2e8f0; background: #ffffff; box-shadow: 0 2px 4px rgba(0,0,0,0.02); cursor: grab; transition: transform 0.2s, box-shadow 0.2s;";
+                    var shiftNamesForMenu = GetShiftNames();
                 }
                 <MudCard Outlined="true" Style="@cardStyle" Class="px-3 py-2 my-1 drop-item-card">
                     <div class="d-flex align-center justify-between">
@@ -237,6 +239,31 @@
                             </MudText>
                         </div>
                         <div class="d-flex align-center gap-1">
+                            <MudMenu Icon="@Icons.Material.Filled.DriveFileMove"
+                                     Size="Size.Small"
+                                     Color="Color.Primary"
+                                     Dense="true"
+                                     AnchorOrigin="Origin.BottomRight"
+                                     TransformOrigin="Origin.TopRight"
+                                     Title="Asignar a turno">
+                                @foreach (var sName in shiftNamesForMenu)
+                                {
+                                    var targetName = sName;
+                                    <MudMenuItem OnClick="@(() => MoveOperator(context, targetName))">
+                                        Operario → @targetName
+                                    </MudMenuItem>
+                                    <MudMenuItem OnClick="@(() => AssignSupervisor(context, targetName))">
+                                        Supervisor → @targetName
+                                    </MudMenuItem>
+                                }
+                                @if (!string.IsNullOrEmpty(context.Turno))
+                                {
+                                    <MudDivider />
+                                    <MudMenuItem OnClick="@(() => MoveOperator(context, ""))">
+                                        Mover a Personal Disponible
+                                    </MudMenuItem>
+                                }
+                            </MudMenu>
                             <MudIconButton Icon="@Icons.Material.Filled.Delete" 
                                            Size="Size.Small" 
                                            Color="Color.Error" 
