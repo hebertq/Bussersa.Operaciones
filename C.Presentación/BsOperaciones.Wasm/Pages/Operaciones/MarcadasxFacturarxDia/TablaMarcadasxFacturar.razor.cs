@@ -133,24 +133,37 @@ namespace BsOperaciones.Pages.Operaciones.MarcadasxFacturarxDia
                    x.idmarca > 0); // Solo marcar duplicado si hay un ID de marca real
         }
 
+        private static bool TryObtenerRangoMovimiento(DateTime fechaBase, string? hEntrada, string? hSalida, out DateTime inicio, out DateTime fin)
+        {
+            inicio = default;
+            fin = default;
+            if (string.IsNullOrWhiteSpace(hEntrada) || hEntrada == "00:00:00" ||
+                string.IsNullOrWhiteSpace(hSalida) || hSalida == "00:00:00")
+                return false;
+
+            if (!TimeSpan.TryParse(hEntrada, out var tsEnt) || !TimeSpan.TryParse(hSalida, out var tsSal))
+                return false;
+
+            inicio = fechaBase.Date.Add(tsEnt);
+            fin = fechaBase.Date.Add(tsSal);
+            if (tsSal < tsEnt)
+                fin = fin.AddDays(1);
+
+            return fin > inicio;
+        }
+
         protected bool VerificarCruceHorarios(DiasTrabajadosAreas item)
         {
-            // Si no hay horarios definidos, no hay cruce que evaluar
-            if (string.IsNullOrEmpty(item.entrada_movimiento) || item.entrada_movimiento == "00:00:00" ||
-                string.IsNullOrEmpty(item.salida_movimineto) || item.salida_movimineto == "00:00:00")
+            if (!TryObtenerRangoMovimiento(item.fecha, item.entrada_movimiento, item.salida_movimineto, out var ent1, out var sal1))
                 return false;
 
             return PayLoadList.Any(x =>
-                   x != item && // No compararse consigo mismo
+                   x != item &&
                    x.id == item.id &&
                    x.fecha.Date == item.fecha.Date &&
-                   !string.IsNullOrEmpty(x.entrada_movimiento) &&
-                   x.entrada_movimiento != "00:00:00" &&
-                   !string.IsNullOrEmpty(x.salida_movimineto) &&
-                   x.salida_movimineto != "00:00:00" &&
-                   // Lógica de traslape: (Entrada1 < Salida2) AND (Entrada2 < Salida1)
-                   String.Compare(item.entrada_movimiento, x.salida_movimineto) < 0 &&
-                   String.Compare(x.entrada_movimiento, item.salida_movimineto) < 0);
+                   TryObtenerRangoMovimiento(x.fecha, x.entrada_movimiento, x.salida_movimineto, out var ent2, out var sal2) &&
+                   ent1 < sal2 &&
+                   ent2 < sal1);
         }
 
         protected bool isloading { get; set; } = false;
@@ -248,17 +261,37 @@ namespace BsOperaciones.Pages.Operaciones.MarcadasxFacturarxDia
                 }
                 else
                 {
-                    // Caso Sencillo: Consolidamos Entrada Min y Salida Max
+                    // Caso Consolidado: Calcular inicio real mínimo y fin real máximo (soportando cruce de medianoche y >=24h)
                     var principal = grupo.First();
-                    var minEntrada = grupo.Min(g => g.entrada_movimiento);
-                    var maxSalida = grupo.Max(g => g.salida_movimineto);
+                    var rangos = grupo
+                        .Select(g => (Item: g, Ok: TryObtenerRangoMovimiento(g.fecha, g.entrada_movimiento, g.salida_movimineto, out var ini, out var fin), Ini: ini, Fin: fin))
+                        .Where(r => r.Ok)
+                        .OrderBy(r => r.Ini)
+                        .ToList();
 
-                    var consolidado = MapearAHoraEntrada(principal, minEntrada, maxSalida);
-                    // Sumamos valores económicos del grupo
-                    consolidado.bono = (double)grupo.Sum(x => x.bono_movimiento);
-                    consolidado.almuerzocena = (double)grupo.Sum(x => x.comida_movimiento);
+                    if (rangos.Count > 1)
+                    {
+                        var minIni = rangos.Min(r => r.Ini);
+                        var maxFin = rangos.Max(r => r.Fin);
+                        double horasMovNetas = rangos.Sum(r => (r.Fin - r.Ini).TotalHours - (double)r.Item.comida_movimiento);
+                        double spanTotal = (maxFin - minIni).TotalHours;
+                        double huecoYComida = Math.Max(0, Math.Round(spanTotal - horasMovNetas, 2));
 
-                    resultado.Add(consolidado);
+                        var consolidado = MapearAHoraEntrada(principal, minIni.ToString("HH:mm:ss"), maxFin.ToString("HH:mm:ss"));
+                        consolidado.bono = (double)grupo.Sum(x => x.bono_movimiento);
+                        consolidado.almuerzocena = huecoYComida;
+                        resultado.Add(consolidado);
+                    }
+                    else
+                    {
+                        var minEntrada = grupo.Min(g => g.entrada_movimiento);
+                        var maxSalida = grupo.Max(g => g.salida_movimineto);
+
+                        var consolidado = MapearAHoraEntrada(principal, minEntrada, maxSalida);
+                        consolidado.bono = (double)grupo.Sum(x => x.bono_movimiento);
+                        consolidado.almuerzocena = (double)grupo.Sum(x => x.comida_movimiento);
+                        resultado.Add(consolidado);
+                    }
                 }
             }
             return resultado;
