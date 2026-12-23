@@ -74,6 +74,25 @@
                             <MudText Typo="Typo.h6" Class="mb-4" Color="Color.Primary">Datos de Entrada</MudText>
                             
                             <MudTextField @bind-Value="cliente" Label="Nombre del Cliente / Proyecto" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" Required="true" />
+
+                            <MudGrid Class="mb-2">
+                                <MudItem XS="12" SM="4">
+                                    <MudSelect T="string" Value="moneda" ValueChanged="OnMonedaChanged" Label="Moneda" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                        <MudSelectItem T="string" Value="@("NIO")">Córdoba (C$)</MudSelectItem>
+                                        <MudSelectItem T="string" Value="@("USD")">Dólar (USD $)</MudSelectItem>
+                                    </MudSelect>
+                                </MudItem>
+                                <MudItem XS="12" SM="4">
+                                    <MudNumericField T="decimal" @bind-Value="tipoCambio" Label="Tipo de Cambio (C$ / USD)" Variant="Variant.Outlined" Margin="Margin.Dense" Min="1m" Format="N4" />
+                                </MudItem>
+                                <MudItem XS="12" SM="4">
+                                    <MudNumericField T="decimal" @bind-Value="horasSemanales" Label="Horas Semanales" Variant="Variant.Outlined" Margin="Margin.Dense" Min="1m" Max="72m" Step="1m" Format="0.#" HelperText="48 h (L–S) • 40 h (L–V)" />
+                                    <div class="d-flex gap-1 mt-1">
+                                        <MudChip T="string" Size="Size.Small" Color="@(horasSemanales == 48m ? Color.Primary : Color.Default)" Variant="@(horasSemanales == 48m ? Variant.Filled : Variant.Outlined)" OnClick="@(() => SelectJornadaSemanal(48m))">48h L–S</MudChip>
+                                        <MudChip T="string" Size="Size.Small" Color="@(horasSemanales == 40m ? Color.Secondary : Color.Default)" Variant="@(horasSemanales == 40m ? Variant.Filled : Variant.Outlined)" OnClick="@(() => SelectJornadaSemanal(40m))">40h L–V</MudChip>
+                                    </div>
+                                </MudItem>
+                            </MudGrid>
                             
                             <MudGrid>
                                 <MudItem XS="12" SM="6">
@@ -91,7 +110,7 @@
                             
                             <MudGrid>
                                 <MudItem XS="12" SM="4">
-                                    <MudNumericField T="decimal" @bind-Value="salarioBase" Label="Salario Base (C$)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" Format="N2" />
+                                    <MudNumericField T="decimal" @bind-Value="salarioBase" Label="@($"Salario Base ({CurrencyLabel})")" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" Format="N2" />
                                 </MudItem>
                                 <MudItem XS="12" SM="4">
                                     <MudNumericField T="decimal" @bind-Value="utilidadPorcentaje" Label="Margen de Utilidad (%)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" Format="N2" Max="99.0m" Min="1.0m" />
@@ -106,27 +125,27 @@
                                 @if (!recargoDoble)
                                 {
                                     <div style="width: 260px; margin-top: -10px;">
-                                        <MudNumericField T="decimal" @bind-Value="montoAdicionalHoraExtra" Label="Monto Adicional Hora Extra (C$)" Variant="Variant.Outlined" Margin="Margin.Dense" Format="N2" Min="0.00m" />
+                                        <MudNumericField T="decimal" @bind-Value="montoAdicionalHoraExtra" Label="@($"Monto Adicional Hora Extra ({CurrencyLabel})")" Variant="Variant.Outlined" Margin="Margin.Dense" Format="N2" Min="0.00m" />
                                     </div>
                                 }
                             </div>
 
                             <MudGrid>
                                 <MudItem XS="12" SM="6" MD="4">
-                                    <MudNumericField T="decimal" @bind-Value="supervision" Label="Supervisión mensual (C$)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" Format="N2" />
+                                    <MudNumericField T="decimal" @bind-Value="supervision" Label="@($"Supervisión mensual ({CurrencyLabel})")" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" Format="N2" />
                                 </MudItem>
                                 <MudItem XS="12" SM="6" MD="4">
-                                    <MudNumericField T="decimal" @bind-Value="cargos" Label="Cargos Operativos (C$)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" Format="N2" />
+                                    <MudNumericField T="decimal" @bind-Value="cargos" Label="@($"Cargos Operativos ({CurrencyLabel})")" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" Format="N2" />
                                 </MudItem>
                                 <MudItem XS="12" SM="12" MD="4">
-                                    <MudNumericField T="decimal" @bind-Value="seguros" Label="Seguros de Ley (C$)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" Format="N2" />
+                                    <MudNumericField T="decimal" @bind-Value="seguros" Label="@($"Seguros de Ley ({CurrencyLabel})")" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" Format="N2" />
                                 </MudItem>
                             </MudGrid>
                             
-                            <MudNumericField T="decimal" @bind-Value="gastosOperativos" Label="Otros Gastos Administrativos (C$)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2" Format="N2" />
+                            <MudNumericField T="decimal" @bind-Value="gastosOperativos" Label="@($"Otros Gastos Administrativos ({CurrencyLabel})")" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2" Format="N2" />
                             
                             <MudText Typo="Typo.caption" Class="text-muted d-block mb-6">
-                                * El costo de prestaciones sociales está fijado al @((CalculatedPrestacionesFactor * 100m).ToString("N1"))% del salario base (cálculo dinámico basado en la configuración de cargos sociales).
+                                * Prestaciones sociales al @((CalculatedPrestacionesFactor * 100m).ToString("N1"))% del salario base • Base mensual facturable: @CalculatedHorasMes.ToString("N2") hrs (@CalculatedDiasTrabajoMes.ToString("N2") días × @EffectiveHorasTurno.ToString("0.#") h).
                             </MudText>
 
                             <!-- Viáticos -->
@@ -136,7 +155,7 @@
                                     <MudSelectItem T="int?" Value="null">-- Seleccione un viático para agregar a la lista --</MudSelectItem>
                                     @foreach (var viatico in viaticosList.Where(x => !selectedViaticos.Contains(x.Id)))
                                     {
-                                        <MudSelectItem T="int?" Value="@((int?)viatico.Id)">@viatico.Nombre (C$ @viatico.CostoMensual.ToString("N2"))</MudSelectItem>
+                                        <MudSelectItem T="int?" Value="@((int?)viatico.Id)">@viatico.Nombre (@CurrencySymbol @ConvertFromCatalog(viatico.CostoMensual).ToString("N2"))</MudSelectItem>
                                     }
                                 </MudSelect>
                             </div>
@@ -160,9 +179,9 @@
                                             {
                                                 <tr>
                                                     <td style="vertical-align: middle;">@viatico.Nombre</td>
-                                                    <td style="text-align: right; vertical-align: middle;">C$ @viatico.CostoMensual.ToString("N2")</td>
+                                                    <td style="text-align: right; vertical-align: middle;">@CurrencySymbol @ConvertFromCatalog(viatico.CostoMensual).ToString("N2")</td>
                                                     <td style="vertical-align: middle;">
-                                                        <MudNumericField T="decimal" Value="@GetViaticoCost(id)" ValueChanged="@((decimal val) => SetViaticoCost(id, val))" Format="N2" Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentText="C$" />
+                                                        <MudNumericField T="decimal" Value="@GetViaticoCost(id)" ValueChanged="@((decimal val) => SetViaticoCost(id, val))" Format="N2" Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentText="@CurrencySymbol" />
                                                     </td>
                                                     <td style="text-align: center; vertical-align: middle;">
                                                         <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" OnClick="@(() => RemoveViaticoRow(id))" />
@@ -179,13 +198,13 @@
                             }
 
                             <!-- EPPs -->
-                            <MudText Typo="Typo.subtitle1" Class="font-bold mb-2">Equipos de Protección Personal (EPP)</MudText>
+                            <MudText Typo="Typo.subtitle1" Class="font-bold mb-2">Equipos de Protección / Dotación (EPP)</MudText>
                             <div class="d-flex align-center gap-2 mb-3">
                                 <MudSelect T="int?" Value="selectedEppToAdd" ValueChanged="AddEppRow" Label="Seleccionar y Agregar EPP del Catálogo" Variant="Variant.Outlined" Margin="Margin.Dense" Class="flex-grow-1">
                                     <MudSelectItem T="int?" Value="null">-- Seleccione un EPP para agregar a la lista --</MudSelectItem>
                                     @foreach (var epp in eppList.Where(x => !selectedEpps.Contains(x.Id)))
                                     {
-                                        <MudSelectItem T="int?" Value="@((int?)epp.Id)">@epp.Nombre (C$ @epp.CostoMensual.ToString("N2")/mes)</MudSelectItem>
+                                        <MudSelectItem T="int?" Value="@((int?)epp.Id)">@epp.Nombre (@CurrencySymbol @ConvertFromCatalog(epp.CostoMensual).ToString("N2")/mes)</MudSelectItem>
                                     }
                                 </MudSelect>
                             </div>
@@ -209,9 +228,9 @@
                                             {
                                                 <tr>
                                                     <td style="vertical-align: middle;">@epp.Nombre</td>
-                                                    <td style="text-align: right; vertical-align: middle;">C$ @epp.CostoMensual.ToString("N2")/mes</td>
+                                                    <td style="text-align: right; vertical-align: middle;">@CurrencySymbol @ConvertFromCatalog(epp.CostoMensual).ToString("N2")/mes</td>
                                                     <td style="vertical-align: middle;">
-                                                        <MudNumericField T="decimal" Value="@GetEppCost(id)" ValueChanged="@((decimal val) => SetEppCost(id, val))" Format="N2" Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentText="C$" />
+                                                        <MudNumericField T="decimal" Value="@GetEppCost(id)" ValueChanged="@((decimal val) => SetEppCost(id, val))" Format="N2" Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentText="@CurrencySymbol" />
                                                     </td>
                                                     <td style="text-align: center; vertical-align: middle;">
                                                         <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" OnClick="@(() => RemoveEppRow(id))" />
@@ -232,51 +251,51 @@
                     <!-- Resultados e Indicadores (Derecha) -->
                     <MudItem XS="12" MD="5">
                         <MudCard Elevation="4" Class="pa-6 mb-6" Style="border-radius: 12px; border-top: 4px solid #0288D1;">
-                            <MudText Typo="Typo.h6" Class="mb-4" Color="Color.Secondary">Desglose de Costos Mensuales</MudText>
+                            <MudText Typo="Typo.h6" Class="mb-4" Color="Color.Secondary">Desglose de Costos Mensuales (@CurrencyCode)</MudText>
 
                             <div class="d-flex justify-space-between mb-3 border-b pb-2" style="border-color: rgba(255,255,255,0.15) !important;">
                                 <MudText Typo="Typo.body1" Class="opacity-75">Salario Base:</MudText>
-                                <MudText Typo="Typo.body1" Class="font-bold">C$ @salarioBase.ToString("N2")</MudText>
+                                <MudText Typo="Typo.body1" Class="font-bold">@CurrencySymbol @salarioBase.ToString("N2")</MudText>
                             </div>
 
                             <div class="d-flex justify-space-between mb-3 border-b pb-2" style="border-color: rgba(255,255,255,0.15) !important;">
                                 <MudText Typo="Typo.body1" Class="opacity-75">Prestaciones (@((CalculatedPrestacionesFactor * 100m).ToString("N1"))%):</MudText>
-                                <MudText Typo="Typo.body1" Class="font-bold">C$ @CalculatedPrestaciones.ToString("N2")</MudText>
+                                <MudText Typo="Typo.body1" Class="font-bold">@CurrencySymbol @CalculatedPrestaciones.ToString("N2")</MudText>
                             </div>
 
                             <div class="d-flex justify-space-between mb-3 border-b pb-2" style="border-color: rgba(255,255,255,0.15) !important;">
                                 <MudText Typo="Typo.body1" Class="opacity-75">Viáticos y Beneficios:</MudText>
-                                <MudText Typo="Typo.body1" Class="font-bold">C$ @CalculatedViaticos.ToString("N2")</MudText>
+                                <MudText Typo="Typo.body1" Class="font-bold">@CurrencySymbol @CalculatedViaticos.ToString("N2")</MudText>
                             </div>
 
                             <div class="d-flex justify-space-between mb-3 border-b pb-2" style="border-color: rgba(255,255,255,0.15) !important;">
                                 <MudText Typo="Typo.body1" Class="opacity-75">EPP y Uniformes (+5%):</MudText>
-                                <MudText Typo="Typo.body1" Class="font-bold">C$ @CalculatedEpp.ToString("N2")</MudText>
+                                <MudText Typo="Typo.body1" Class="font-bold">@CurrencySymbol @CalculatedEpp.ToString("N2")</MudText>
                             </div>
 
                             <div class="d-flex justify-space-between mb-3 border-b pb-2" style="border-color: rgba(255,255,255,0.15) !important;">
                                 <MudText Typo="Typo.body1" Class="opacity-75">Supervisión Mensual:</MudText>
-                                <MudText Typo="Typo.body1" Class="font-bold">C$ @supervision.ToString("N2")</MudText>
+                                <MudText Typo="Typo.body1" Class="font-bold">@CurrencySymbol @supervision.ToString("N2")</MudText>
                             </div>
 
                             <div class="d-flex justify-space-between mb-3 border-b pb-2" style="border-color: rgba(255,255,255,0.15) !important;">
                                 <MudText Typo="Typo.body1" Class="opacity-75">Cargos Operativos:</MudText>
-                                <MudText Typo="Typo.body1" Class="font-bold">C$ @cargos.ToString("N2")</MudText>
+                                <MudText Typo="Typo.body1" Class="font-bold">@CurrencySymbol @cargos.ToString("N2")</MudText>
                             </div>
 
                             <div class="d-flex justify-space-between mb-3 border-b pb-2" style="border-color: rgba(255,255,255,0.15) !important;">
                                 <MudText Typo="Typo.body1" Class="opacity-75">Seguros de Ley:</MudText>
-                                <MudText Typo="Typo.body1" Class="font-bold">C$ @seguros.ToString("N2")</MudText>
+                                <MudText Typo="Typo.body1" Class="font-bold">@CurrencySymbol @seguros.ToString("N2")</MudText>
                             </div>
 
                             <div class="d-flex justify-space-between mb-4 border-b pb-2" style="border-color: rgba(255,255,255,0.15) !important;">
                                 <MudText Typo="Typo.body1" Class="opacity-75">Gastos Administrativos:</MudText>
-                                <MudText Typo="Typo.body1" Class="font-bold">C$ @gastosOperativos.ToString("N2")</MudText>
+                                <MudText Typo="Typo.body1" Class="font-bold">@CurrencySymbol @gastosOperativos.ToString("N2")</MudText>
                             </div>
 
                             <div class="d-flex justify-space-between mb-6 pa-3 alert-info" style="border-radius: 8px; background-color: rgba(2,136,209,0.1); border-left: 4px solid #0288D1;">
                                 <MudText Typo="Typo.subtitle1" Class="font-bold" Color="Color.Info">COSTO MENSUAL TOTAL (CMT):</MudText>
-                                <MudText Typo="Typo.subtitle1" Class="font-bold" Color="Color.Info">C$ @CalculatedCmt.ToString("N2")</MudText>
+                                <MudText Typo="Typo.subtitle1" Class="font-bold" Color="Color.Info">@CurrencySymbol @CalculatedCmt.ToString("N2")</MudText>
                             </div>
 
                             <MudDivider Class="my-4" />
@@ -285,7 +304,7 @@
 
                             <div class="d-flex justify-space-between mb-3 pb-1">
                                 <MudText Typo="Typo.body2">Margen de Utilidad Aplicado:</MudText>
-                                <MudText Typo="Typo.body2" Class="font-bold">C$ @CalculatedUtility.ToString("N2")</MudText>
+                                <MudText Typo="Typo.body2" Class="font-bold">@CurrencySymbol @CalculatedUtility.ToString("N2")</MudText>
                             </div>
 
                             <div class="d-flex justify-space-between mb-3 pb-1">
@@ -302,13 +321,13 @@
                                 <MudItem XS="6">
                                     <div class="pa-3 text-center" style="border-radius: 10px; background-color: rgba(26,35,126,0.08); border-left: 4px solid #1A237E;">
                                         <MudText Typo="Typo.caption" Class="font-bold d-block" Color="Color.Primary">TARIFA POR DÍA</MudText>
-                                        <MudText Typo="Typo.h6" Class="font-bold" Color="Color.Primary">C$ @CalculatedTarifaDia.ToString("N2")</MudText>
+                                        <MudText Typo="Typo.h6" Class="font-bold" Color="Color.Primary">@CurrencySymbol @CalculatedTarifaDia.ToString("N2")</MudText>
                                     </div>
                                 </MudItem>
                                 <MudItem XS="6">
                                     <div class="pa-3 text-center" style="border-radius: 10px; background-color: rgba(2,136,209,0.10); border-left: 4px solid #0288D1;">
                                         <MudText Typo="Typo.caption" Class="font-bold d-block" Color="Color.Info">TARIFA POR HORA</MudText>
-                                        <MudText Typo="Typo.h6" Class="font-bold" Color="Color.Info">C$ @CalculatedTarifaHora.ToString("N2")</MudText>
+                                        <MudText Typo="Typo.h6" Class="font-bold" Color="Color.Info">@CurrencySymbol @CalculatedTarifaHora.ToString("N2")</MudText>
                                     </div>
                                 </MudItem>
                             </MudGrid>
@@ -316,15 +335,15 @@
                             <MudGrid Class="mb-6 text-center">
                                 <MudItem XS="4" Class="border-r" style="border-color: rgba(0,0,0,0.1) !important;">
                                     <MudText Typo="Typo.caption" Class="opacity-75 d-block">HORA EXTRA</MudText>
-                                    <MudText Typo="Typo.body1" Class="font-bold" Color="Color.Secondary">C$ @CalculatedTarifaExtra.ToString("N2")</MudText>
+                                    <MudText Typo="Typo.body1" Class="font-bold" Color="Color.Secondary">@CurrencySymbol @CalculatedTarifaExtra.ToString("N2")</MudText>
                                 </MudItem>
                                 <MudItem XS="4" Class="border-r" style="border-color: rgba(0,0,0,0.1) !important;">
                                     <MudText Typo="Typo.caption" Class="opacity-75 d-block">H. FERIADA</MudText>
-                                    <MudText Typo="Typo.body1" Class="font-bold" Color="Color.Secondary">C$ @CalculatedTarifaFeriado.ToString("N2")</MudText>
+                                    <MudText Typo="Typo.body1" Class="font-bold" Color="Color.Secondary">@CurrencySymbol @CalculatedTarifaFeriado.ToString("N2")</MudText>
                                 </MudItem>
                                 <MudItem XS="4">
                                     <MudText Typo="Typo.caption" Class="opacity-75 d-block">H. DOMINGO</MudText>
-                                    <MudText Typo="Typo.body1" Class="font-bold" Color="Color.Secondary">C$ @CalculatedTarifaDomingo.ToString("N2")</MudText>
+                                    <MudText Typo="Typo.body1" Class="font-bold" Color="Color.Secondary">@CurrencySymbol @CalculatedTarifaDomingo.ToString("N2")</MudText>
                                 </MudItem>
                             </MudGrid>
 
@@ -374,12 +393,12 @@
                                 <MudTh Style="text-align: center; width: 80px;">Quitar</MudTh>
                             </HeaderContent>
                             <RowTemplate>
-                                <MudTd DataLabel="Turno">@(context.PersonalDetalle?.Turno ?? "Sin Turno")</MudTd>
+                                <MudTd DataLabel="Turno">@(context.PersonalDetalle?.Turno ?? "Sin Turno") (@context.Moneda)</MudTd>
                                 <MudTd DataLabel="Horas" Style="text-align: center;">@(context.PersonalDetalle?.HorasTurnoTexto ?? "8") hrs</MudTd>
-                                <MudTd DataLabel="Salario Base" Style="text-align: right;">C$ @(context.PersonalDetalle?.SalarioBase.ToString("N2") ?? "0.00")</MudTd>
-                                <MudTd DataLabel="Tarifa / Día" Style="text-align: right;" Class="font-bold text-primary">C$ @GetQuoteTarifaDiaSugerida(context).ToString("N2") / día</MudTd>
-                                <MudTd DataLabel="Tarifa / Hora" Style="text-align: right;" Class="font-bold text-info">C$ @GetQuoteTarifaHoraSugerida(context).ToString("N2") / hora</MudTd>
-                                <MudTd DataLabel="Tarifa Extra / Feriado / Domingo" Style="text-align: right;">C$ @(context.PersonalDetalle?.TarifaExtra.ToString("N2") ?? "0.00") / hora</MudTd>
+                                <MudTd DataLabel="Salario Base" Style="text-align: right;">@GetQuoteCurrencySymbol(context) @(context.PersonalDetalle?.SalarioBase.ToString("N2") ?? "0.00")</MudTd>
+                                <MudTd DataLabel="Tarifa / Día" Style="text-align: right;" Class="font-bold text-primary">@GetQuoteCurrencySymbol(context) @GetQuoteTarifaDiaSugerida(context).ToString("N2") / día</MudTd>
+                                <MudTd DataLabel="Tarifa / Hora" Style="text-align: right;" Class="font-bold text-info">@GetQuoteCurrencySymbol(context) @GetQuoteTarifaHoraSugerida(context).ToString("N2") / hora</MudTd>
+                                <MudTd DataLabel="Tarifa Extra / Feriado / Domingo" Style="text-align: right;">@GetQuoteCurrencySymbol(context) @(context.PersonalDetalle?.TarifaExtra.ToString("N2") ?? "0.00") / hora</MudTd>
                                 <MudTd Style="text-align: center;">
                                     <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" OnClick="@(() => RemoveTemporaryShift(context))" />
                                 </MudTd>
@@ -419,24 +438,24 @@
                             </HeaderContent>
                             <RowTemplate>
                                 <MudTd DataLabel="Turno">
-                                    <div class="font-bold">@(context.PersonalDetalle?.Turno ?? "Sin Turno")</div>
+                                    <div class="font-bold">@(context.PersonalDetalle?.Turno ?? "Sin Turno") (@context.Moneda)</div>
                                     <MudText Typo="Typo.caption" Class="text-muted">@context.NumeroCotizacion</MudText>
                                 </MudTd>
                                 <MudTd DataLabel="Horas" Style="text-align: center;">@(context.PersonalDetalle?.HorasTurnoTexto ?? "8") hrs</MudTd>
                                 <MudTd DataLabel="Sugerida (Día / Hora)" Style="text-align: right;">
-                                    C$ @GetQuoteTarifaDiaSugerida(context).ToString("N2") / día &bull; C$ @GetQuoteTarifaHoraSugerida(context).ToString("N2") / hr
+                                    @GetQuoteCurrencySymbol(context) @GetQuoteTarifaDiaSugerida(context).ToString("N2") / día &bull; @GetQuoteCurrencySymbol(context) @GetQuoteTarifaHoraSugerida(context).ToString("N2") / hr
                                 </MudTd>
                                 <MudTd DataLabel="Tarifa por Día Acordada" Style="text-align: right;">
                                     <div class="d-flex align-center justify-end">
-                                        <MudNumericField T="decimal" Value="@Math.Round(GetQuoteTarifaDiaAcordada(context), 2)" ValueChanged="@((decimal val) => UpdateTarifaDiaAcordada(context, val))" Format="N2" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 145px; text-align: right;" Adornment="Adornment.Start" AdornmentText="C$" />
+                                        <MudNumericField T="decimal" Value="@Math.Round(GetQuoteTarifaDiaAcordada(context), 2)" ValueChanged="@((decimal val) => UpdateTarifaDiaAcordada(context, val))" Format="N2" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 145px; text-align: right;" Adornment="Adornment.Start" AdornmentText="@GetQuoteCurrencySymbol(context)" />
                                     </div>
                                 </MudTd>
                                 <MudTd DataLabel="Tarifa por Hora Acordada" Style="text-align: right;">
                                     <div class="d-flex align-center justify-end">
-                                        <MudNumericField T="decimal" Value="@Math.Round(GetQuoteTarifaHoraAcordada(context), 2)" ValueChanged="@((decimal val) => UpdateTarifaHoraAcordada(context, val))" Format="N2" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 145px; text-align: right;" Adornment="Adornment.Start" AdornmentText="C$" />
+                                        <MudNumericField T="decimal" Value="@Math.Round(GetQuoteTarifaHoraAcordada(context), 2)" ValueChanged="@((decimal val) => UpdateTarifaHoraAcordada(context, val))" Format="N2" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 145px; text-align: right;" Adornment="Adornment.Start" AdornmentText="@GetQuoteCurrencySymbol(context)" />
                                     </div>
                                 </MudTd>
-                                <MudTd DataLabel="H. Extra / Feriado / Domingo" Style="text-align: right;">C$ @(context.PersonalDetalle?.TarifaExtra.ToString("N2") ?? "0.00") / hora</MudTd>
+                                <MudTd DataLabel="H. Extra / Feriado / Domingo" Style="text-align: right;">@GetQuoteCurrencySymbol(context) @(context.PersonalDetalle?.TarifaExtra.ToString("N2") ?? "0.00") / hora</MudTd>
                                 <MudTd Style="text-align: center;">
                                     <div class="d-flex justify-center gap-1">
                                         <MudTooltip Text="Cargar en el cotizador para corregir">
@@ -485,13 +504,13 @@
                             <MudChip T="string" Color="Color.Info" Size="Size.Small">@context.Quotes.Count turnos</MudChip>
                         </MudTd>
                         <MudTd DataLabel="Unidad de Cobro">
-                            <MudChip T="string" Color="Color.Success" Variant="Variant.Outlined" Size="Size.Small">Día y Hora</MudChip>
+                            <MudChip T="string" Color="Color.Success" Variant="Variant.Outlined" Size="Size.Small">Día y Hora (@(context.Quotes.FirstOrDefault()?.Moneda ?? "NIO"))</MudChip>
                         </MudTd>
                         <MudTd DataLabel="Tarifas por Día / Hora" Class="font-bold text-primary">
                             @if (context.Quotes.Any())
                             {
                                 var q0 = context.Quotes.First();
-                                <span>C$ @GetQuoteTarifaDiaAcordada(q0).ToString("N2")/día &bull; C$ @GetQuoteTarifaHoraAcordada(q0).ToString("N2")/hr</span>
+                                <span>@GetQuoteCurrencySymbol(q0) @GetQuoteTarifaDiaAcordada(q0).ToString("N2")/día &bull; @GetQuoteCurrencySymbol(q0) @GetQuoteTarifaHoraAcordada(q0).ToString("N2")/hr</span>
                             }
                         </MudTd>
                         <MudTd Style="text-align: center;">
@@ -530,18 +549,18 @@
                                             </HeaderContent>
                                             <RowTemplate>
                                                 <MudTd DataLabel="Turno">
-                                                    <div class="font-bold">@detailContext.PersonalDetalle?.Turno</div>
+                                                    <div class="font-bold">@detailContext.PersonalDetalle?.Turno (@detailContext.Moneda)</div>
                                                     <MudText Typo="Typo.caption" Class="text-muted">@detailContext.NumeroCotizacion</MudText>
                                                 </MudTd>
                                                 <MudTd DataLabel="Horas">@(detailContext.PersonalDetalle?.HorasTurnoTexto ?? "8") hrs</MudTd>
-                                                <MudTd DataLabel="Sugerida">C$ @GetQuoteTarifaDiaSugerida(detailContext).ToString("N2")/día &bull; C$ @GetQuoteTarifaHoraSugerida(detailContext).ToString("N2")/hr</MudTd>
+                                                <MudTd DataLabel="Sugerida">@GetQuoteCurrencySymbol(detailContext) @GetQuoteTarifaDiaSugerida(detailContext).ToString("N2")/día &bull; @GetQuoteCurrencySymbol(detailContext) @GetQuoteTarifaHoraSugerida(detailContext).ToString("N2")/hr</MudTd>
                                                 <MudTd DataLabel="Tarifa Día Acordada">
-                                                    <MudNumericField T="decimal" Value="@Math.Round(GetQuoteTarifaDiaAcordada(detailContext), 2)" ValueChanged="@((decimal val) => UpdateTarifaDiaAcordada(detailContext, val))" Format="N2" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 135px; background-color: white;" Adornment="Adornment.Start" AdornmentText="C$" />
+                                                    <MudNumericField T="decimal" Value="@Math.Round(GetQuoteTarifaDiaAcordada(detailContext), 2)" ValueChanged="@((decimal val) => UpdateTarifaDiaAcordada(detailContext, val))" Format="N2" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 135px; background-color: white;" Adornment="Adornment.Start" AdornmentText="@GetQuoteCurrencySymbol(detailContext)" />
                                                 </MudTd>
                                                 <MudTd DataLabel="Tarifa Hora Acordada">
-                                                    <MudNumericField T="decimal" Value="@Math.Round(GetQuoteTarifaHoraAcordada(detailContext), 2)" ValueChanged="@((decimal val) => UpdateTarifaHoraAcordada(detailContext, val))" Format="N2" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 135px; background-color: white;" Adornment="Adornment.Start" AdornmentText="C$" />
+                                                    <MudNumericField T="decimal" Value="@Math.Round(GetQuoteTarifaHoraAcordada(detailContext), 2)" ValueChanged="@((decimal val) => UpdateTarifaHoraAcordada(detailContext, val))" Format="N2" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 135px; background-color: white;" Adornment="Adornment.Start" AdornmentText="@GetQuoteCurrencySymbol(detailContext)" />
                                                 </MudTd>
-                                                <MudTd DataLabel="H. Extra / Feriado">C$ @(detailContext.PersonalDetalle?.TarifaExtra.ToString("N2") ?? "0.00")/hr</MudTd>
+                                                <MudTd DataLabel="H. Extra / Feriado">@GetQuoteCurrencySymbol(detailContext) @(detailContext.PersonalDetalle?.TarifaExtra.ToString("N2") ?? "0.00")/hr</MudTd>
                                                 <MudTd DataLabel="Estado">
                                                     <MudChip T="string" Color="GetStatusColor(detailContext.Estado)" Size="Size.Small">@detailContext.Estado</MudChip>
                                                 </MudTd>

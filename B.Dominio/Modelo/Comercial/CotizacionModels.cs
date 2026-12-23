@@ -16,6 +16,13 @@ namespace Modelo.Comercial
         public decimal TarifaAcordada { get; set; }
         public string Estado { get; set; }
         public string? NumeroCotizacion { get; set; }
+        public string Moneda { get; set; } = "NIO";
+        public decimal TipoCambio { get; set; } = 37.0000m;
+
+        public bool EsDolares => string.Equals(Moneda, "USD", StringComparison.OrdinalIgnoreCase);
+        public string MonedaSimbolo => EsDolares ? "USD $" : "C$";
+        public string MonedaSimboloCorto => EsDolares ? "$" : "C$";
+        public string MonedaNombre => EsDolares ? "Dólar Estadounidense (USD)" : "Córdoba (C$)";
         
         public CotizacionPersonalDetalle PersonalDetalle { get; set; }
         public CotizacionProduccionDetalle ProduccionDetalle { get; set; }
@@ -46,6 +53,7 @@ namespace Modelo.Comercial
         public int DiasFeriados { get; set; } = 15;
         public bool RecargoDoble { get; set; }
         public decimal MontoAdicionalHoraExtra { get; set; } = 15.0m;
+        public decimal HorasSemanales { get; set; } = 48.0m;
 
         public string HorasTurnoTexto => HorasTurno % 1m == 0m
             ? ((int)HorasTurno).ToString()
@@ -60,13 +68,15 @@ namespace Modelo.Comercial
             return 8m;
         }
 
-        public decimal GetDiasTrabajoMes()
+        public decimal GetDiasTrabajoMes(decimal domingosAnio = 52m)
         {
-            if (HorasTurno <= 0m) return 26m;
-            if (HorasTurno <= 8m) return 26m;
-            if (HorasTurno == 12m) return 16m;
-            if (HorasTurno == 24m) return 8m;
-            return Math.Round((48m / HorasTurno) * 4m, 1);
+            if (HorasSemanales > 0m && HorasSemanales < 48m)
+            {
+                decimal hrsDia = HorasTurno > 0m ? HorasTurno : GetDefaultHorasPorTurno(Turno);
+                if (hrsDia <= 0m) hrsDia = 8m;
+                return Math.Round((HorasSemanales / hrsDia) * (52m / 12m), 4);
+            }
+            return (360m - domingosAnio - (decimal)DiasFeriados) / 12m;
         }
     }
 

@@ -27,7 +27,46 @@ namespace BsOperaciones.Pages.Comercial
         private Cotizacion? editingQuote;
         private string turno = "Diurno";
         private decimal horasTurno = 8m;
+        private decimal horasSemanales = 48m;
+        private string moneda = "NIO";
+        private decimal tipoCambio = 37.00m;
         protected int activeTabIndex = 0;
+
+        private bool EsDolares => string.Equals(moneda, "USD", StringComparison.OrdinalIgnoreCase);
+        private string CurrencySymbol => EsDolares ? "$" : "C$";
+        private string CurrencyLabel => EsDolares ? "USD $" : "C$";
+        private string CurrencyCode => EsDolares ? "USD" : "NIO";
+
+        private static string GetQuoteCurrencySymbol(Cotizacion? quote) =>
+            quote != null && quote.EsDolares ? "$" : "C$";
+
+        private void OnMonedaChanged(string nuevaMoneda)
+        {
+            string norm = string.Equals(nuevaMoneda, "USD", StringComparison.OrdinalIgnoreCase) ? "USD" : "NIO";
+            if (norm == moneda) return;
+
+            decimal tc = tipoCambio > 0m ? tipoCambio : 37.00m;
+            decimal factor = norm == "USD" ? (1m / tc) : tc;
+
+            salarioBase = Math.Round(salarioBase * factor, 2);
+            supervision = Math.Round(supervision * factor, 2);
+            cargos = Math.Round(cargos * factor, 2);
+            seguros = Math.Round(seguros * factor, 2);
+            gastosOperativos = Math.Round(gastosOperativos * factor, 2);
+            montoAdicionalHoraExtra = Math.Round(montoAdicionalHoraExtra * factor, 2);
+
+            foreach (var k in customViaticosCosts.Keys.ToList())
+                customViaticosCosts[k] = Math.Round(customViaticosCosts[k] * factor, 2);
+            foreach (var k in customEppsCosts.Keys.ToList())
+                customEppsCosts[k] = Math.Round(customEppsCosts[k] * factor, 2);
+
+            moneda = norm;
+        }
+
+        private void SelectJornadaSemanal(decimal hrsSem)
+        {
+            horasSemanales = hrsSem;
+        }
 
         private void OnTurnoNombreChanged(string val)
         {
@@ -157,7 +196,19 @@ namespace BsOperaciones.Pages.Comercial
             return Math.Round((48m / hours) * 4m, 1);
         }
 
-        private decimal CalculatedDiasTrabajoMes => (360m - (cargosConfig != null ? cargosConfig.DomingosDias : 52m) - (decimal)diasFeriados) / 12m;
+        private decimal CalculatedDiasTrabajoMes =>
+            (horasSemanales > 0m && horasSemanales < 48m)
+                ? Math.Round((horasSemanales / EffectiveHorasTurno) * (52m / 12m), 4)
+                : (360m - (cargosConfig != null ? cargosConfig.DomingosDias : 52m) - (decimal)diasFeriados) / 12m;
+
+        private decimal CalculatedHorasMes => Math.Round(CalculatedDiasTrabajoMes * EffectiveHorasTurno, 2);
+
+        private decimal ConvertFromCatalog(decimal costoNio)
+        {
+            if (!EsDolares) return costoNio;
+            decimal tc = tipoCambio > 0m ? tipoCambio : 37.00m;
+            return Math.Round(costoNio / tc, 2);
+        }
 
         private decimal EffectiveHorasTurno => horasTurno > 0m ? horasTurno : CotizacionPersonalDetalle.GetDefaultHorasPorTurno(turno);
 
@@ -291,7 +342,7 @@ namespace BsOperaciones.Pages.Comercial
                     var item = viaticosList.FirstOrDefault(x => x.Id == id.Value);
                     if (item != null)
                     {
-                        customViaticosCosts[id.Value] = item.CostoMensual;
+                        customViaticosCosts[id.Value] = ConvertFromCatalog(item.CostoMensual);
                     }
                 }
             }
@@ -313,7 +364,7 @@ namespace BsOperaciones.Pages.Comercial
                     var item = eppList.FirstOrDefault(x => x.Id == id.Value);
                     if (item != null)
                     {
-                        customEppsCosts[id.Value] = item.CostoMensual;
+                        customEppsCosts[id.Value] = ConvertFromCatalog(item.CostoMensual);
                     }
                 }
             }
@@ -330,6 +381,8 @@ namespace BsOperaciones.Pages.Comercial
             editingQuote = quote; // Guardar referencia para edición
             cliente = quote.ClienteNombre;
             utilidadPorcentaje = quote.UtilidadPorcentaje;
+            moneda = string.Equals(quote.Moneda, "USD", StringComparison.OrdinalIgnoreCase) ? "USD" : "NIO";
+            tipoCambio = quote.TipoCambio > 0m ? quote.TipoCambio : 37.00m;
             
             if (quote.PersonalDetalle != null)
             {
@@ -337,6 +390,7 @@ namespace BsOperaciones.Pages.Comercial
                 horasTurno = quote.PersonalDetalle.HorasTurno > 0m
                     ? quote.PersonalDetalle.HorasTurno
                     : CotizacionPersonalDetalle.GetDefaultHorasPorTurno(quote.PersonalDetalle.Turno);
+                horasSemanales = quote.PersonalDetalle.HorasSemanales > 0m ? quote.PersonalDetalle.HorasSemanales : 48m;
                 salarioBase = quote.PersonalDetalle.SalarioBase;
                 supervision = quote.PersonalDetalle.Supervision;
                 cargos = quote.PersonalDetalle.Cargos;
@@ -396,6 +450,8 @@ namespace BsOperaciones.Pages.Comercial
 
             // Actualizar propiedades de la cotización existente
             editingQuote.ClienteNombre = cliente;
+            editingQuote.Moneda = CurrencyCode;
+            editingQuote.TipoCambio = tipoCambio > 0m ? tipoCambio : 37.00m;
             editingQuote.UtilidadPorcentaje = utilidadPorcentaje;
             editingQuote.CostoTotal = CalculatedCmt;
             editingQuote.TarifaSugerida = CalculatedTarifaSugerida;
@@ -413,6 +469,7 @@ namespace BsOperaciones.Pages.Comercial
                 editingQuote.PersonalDetalle.GastosOperativos = gastosOperativos;
                 editingQuote.PersonalDetalle.Turno = turno;
                 editingQuote.PersonalDetalle.HorasTurno = horasTurno;
+                editingQuote.PersonalDetalle.HorasSemanales = horasSemanales;
                 editingQuote.PersonalDetalle.TarifaExtra = CalculatedTarifaExtra;
                 editingQuote.PersonalDetalle.TarifaFeriado = CalculatedTarifaFeriado;
                 editingQuote.PersonalDetalle.TarifaDomingo = CalculatedTarifaDomingo;
@@ -527,6 +584,7 @@ namespace BsOperaciones.Pages.Comercial
                 GastosOperativos = gastosOperativos,
                 Turno = turno,
                 HorasTurno = horasTurno,
+                HorasSemanales = horasSemanales,
                 TarifaExtra = CalculatedTarifaExtra,
                 TarifaFeriado = CalculatedTarifaFeriado,
                 TarifaDomingo = CalculatedTarifaDomingo,
@@ -545,6 +603,8 @@ namespace BsOperaciones.Pages.Comercial
                 Id = quoteId,
                 ClienteNombre = cliente,
                 TipoCosteo = "Personal",
+                Moneda = CurrencyCode,
+                TipoCambio = tipoCambio > 0m ? tipoCambio : 37.00m,
                 UtilidadPorcentaje = utilidadPorcentaje,
                 CostoTotal = CalculatedCmt,
                 TarifaSugerida = CalculatedTarifaSugerida,
@@ -643,9 +703,13 @@ namespace BsOperaciones.Pages.Comercial
         {
             var d = quote?.PersonalDetalle;
             decimal dom = cargosConfig != null ? cargosConfig.DomingosDias : 52m;
-            int fer = d != null ? d.DiasFeriados : diasFeriados;
-            decimal dias = (360m - dom - fer) / 12m;
-            return dias > 0m ? dias : 24.4167m;
+            if (d != null)
+            {
+                decimal dias = d.GetDiasTrabajoMes(dom);
+                return dias > 0m ? dias : 24.4167m;
+            }
+            decimal defDias = (360m - dom - (decimal)diasFeriados) / 12m;
+            return defDias > 0m ? defDias : 24.4167m;
         }
 
         private decimal GetQuoteHorasTurno(Cotizacion quote)
@@ -688,7 +752,8 @@ namespace BsOperaciones.Pages.Comercial
             {
                 decimal tDia = GetQuoteTarifaDiaAcordada(quote);
                 decimal tHora = GetQuoteTarifaHoraAcordada(quote);
-                Snackbar.Add($"Tarifa acordada del turno '{quote.PersonalDetalle?.Turno}' actualizada: C$ {tDia:N2}/día • C$ {tHora:N2}/hora.", Severity.Success);
+                string sym = GetQuoteCurrencySymbol(quote);
+                Snackbar.Add($"Tarifa acordada del turno '{quote.PersonalDetalle?.Turno}' actualizada: {sym} {tDia:N2}/día • {sym} {tHora:N2}/hora.", Severity.Success);
                 await LoadQuotes();
             }
             else
