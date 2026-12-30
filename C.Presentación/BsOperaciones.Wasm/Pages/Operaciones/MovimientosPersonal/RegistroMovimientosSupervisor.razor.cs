@@ -4274,23 +4274,57 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                 return;
             }
 
+            // Consultar autorizaciones H.E. vigentes antes de evaluar pendientes para evitar duplicados
+            await CargarAutorizacionesHorasExtras();
+            var gruposHePendientes = GruposHorasExtrasFiltrados
+                .Where(g => !g.Sincronizado
+                         && g.Colaboradores.Count > 0
+                         && ClientePermiteHorasExtras(g.Cliente)
+                         && g.Colaboradores.Any(c =>
+                         {
+                             var emp = empleadosJornada.FirstOrDefault(e => e.CodigoEmpleado == c.CodigoEmpleado);
+                             return emp == null || !emp.TicketHorasExtrasId.HasValue || emp.TicketHorasExtrasId.Value <= 0;
+                         }))
+                .ToList();
+
             // Filtrar únicamente los grupos del cliente seleccionado que NO cuentan con ticket en Helpdesk
             var gruposPendientes = gruposVisibles.Where(g => !g.Sincronizado && g.Cantidad > 0).ToList();
-            if (!gruposPendientes.Any())
+            if (!gruposPendientes.Any() && !gruposHePendientes.Any())
             {
-                _snackbar.Add("Todos los grupos de movimiento del cliente seleccionado ya cuentan con ticket en Helpdesk.", Severity.Info);
+                _snackbar.Add("Todos los grupos de movimiento y horas extras del cliente seleccionado ya cuentan con ticket en Helpdesk.", Severity.Info);
                 return;
             }
 
             int totalGrupos = gruposPendientes.Count;
             int totalEmpleados = gruposPendientes.Sum(g => g.Cantidad);
-            string clientesTexto = string.Join(", ", gruposPendientes.Select(g => g.Cliente).Where(c => !string.IsNullOrWhiteSpace(c)).Distinct(StringComparer.OrdinalIgnoreCase));
+            var clientesUnion = gruposPendientes.Select(g => g.Cliente)
+                .Concat(gruposHePendientes.Select(g => g.Cliente))
+                .Where(c => !string.IsNullOrWhiteSpace(c))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            string clientesTexto = string.Join(", ", clientesUnion);
             if (string.IsNullOrWhiteSpace(clientesTexto))
                 clientesTexto = !string.IsNullOrWhiteSpace(clienteRedmineIdentificador) ? clienteRedmineIdentificador : "Operaciones";
 
+            string msgConfirm;
+            if (gruposPendientes.Any() && gruposHePendientes.Any())
+            {
+                int totalPersHe = gruposHePendientes.Sum(g => g.Colaboradores.Count);
+                msgConfirm = $"¿Deseas enviar {totalGrupos} grupo(s) de movimiento ({totalEmpleados} colab.) y {gruposHePendientes.Count} autorización(es) de Horas Extras ({totalPersHe} colab.) a Helpdesk para '{clientesTexto}'?";
+            }
+            else if (gruposPendientes.Any())
+            {
+                msgConfirm = $"¿Estás seguro de enviar {totalGrupos} grupo(s) pendiente(s) de movimiento ({totalEmpleados} colaborador(es) sin ticket) a Redmine Helpdesk para '{clientesTexto}'?";
+            }
+            else
+            {
+                int totalPersHe = gruposHePendientes.Sum(g => g.Colaboradores.Count);
+                msgConfirm = $"Los movimientos ya tienen ticket. ¿Deseas generar {gruposHePendientes.Count} ticket(s) pendiente(s) de Autorización de Horas Extras ({totalPersHe} colab.) en Helpdesk para '{clientesTexto}'?";
+            }
+
             bool? confirm = await _dialogService.ShowMessageBox(
                 "Confirmar Envío a Helpdesk",
-                $"¿Estás seguro de enviar {totalGrupos} grupo(s) pendiente(s) de movimiento ({totalEmpleados} colaborador(es) sin ticket) a Redmine Helpdesk para '{clientesTexto}'?",
+                msgConfirm,
                 yesText: "Sí, Enviar a Helpdesk", cancelText: "Cancelar");
 
             if (confirm != true) return;
@@ -4299,104 +4333,189 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
             textoOperacionBd = "Sincronizando movimientos e incidencias con Helpdesk...";
             try
             {
-                var movimientosRedmine = gruposPendientes.Select(g => new MovimientoPersonalItemDto
+                if (gruposPendientes.Any())
                 {
-                    FilaIndex = g.GrupoIndex,
-                    Cliente = g.Cliente,
-                    Area = g.Area,
-                    Cargo = g.Puesto,
-                    Fecha = fechaSeleccionada?.ToString("yyyy-MM-dd") ?? DateTime.Today.ToString("yyyy-MM-dd"),
-                    HoraInicio = g.HoraInicio,
-                    HoraFin = g.HoraFin,
-                    TiempoComida = g.TiempoComida,
-                    CantidadEmpleados = g.Cantidad,
-                    IdsEmpleados = g.IdsEmpleadosTexto,
-                    Asunto = !string.IsNullOrWhiteSpace(g.Cliente) ? $"{g.Cliente} - {g.Area} - {g.Puesto}".Trim() : $"{g.Area} - {g.Puesto}".Trim(),
-                    Observaciones = g.Observaciones,
-                    Bonos = "0.00",
-                    VtcoTrasp = "0",
-                    VtcoAlim = "0"
-                }).ToList();
-
-                string clientePrincipal = gruposPendientes.Select(g => g.Cliente).FirstOrDefault(c => !string.IsNullOrWhiteSpace(c))
-                    ?? (!string.IsNullOrWhiteSpace(clienteRedmineIdentificador) ? clienteRedmineIdentificador : "Operaciones");
-
-                var request = new CrearMovimientosPersonalRequestDto
-                {
-                    OperacionId = selectedOperacionId ?? 0,
-                    ClienteRedmine = clientePrincipal,
-                    ModoGeneracion = "SoloMovimientos",
-                    UsuarioRedmine = UsuarioRedmineEfectivo,
-                    Movimientos = movimientosRedmine
-                };
-
-                var response = await _odooService.CrearMovimientosPersonalMasivo(request);
-
-                if (response?.Model != null)
-                {
-                    var res = response.Model;
-                    int creados = res.Exitosos;
-
-                    var ticketsMovCreados = new List<int>();
-                    var erroresMov = new List<string>();
-
-                    // Estampar los IDs de Redmine en los empleados correspondientes (EXCLUSIVAMENTE PRESENTES)
-                    if (res.Detalles != null)
+                    var movimientosRedmine = gruposPendientes.Select(g => new MovimientoPersonalItemDto
                     {
-                        foreach (var det in res.Detalles)
+                        FilaIndex = g.GrupoIndex,
+                        Cliente = g.Cliente,
+                        Area = g.Area,
+                        Cargo = g.Puesto,
+                        Fecha = fechaSeleccionada?.ToString("yyyy-MM-dd") ?? DateTime.Today.ToString("yyyy-MM-dd"),
+                        HoraInicio = g.HoraInicio,
+                        HoraFin = g.HoraFin,
+                        TiempoComida = g.TiempoComida,
+                        CantidadEmpleados = g.Cantidad,
+                        IdsEmpleados = g.IdsEmpleadosTexto,
+                        Asunto = !string.IsNullOrWhiteSpace(g.Cliente) ? $"{g.Cliente} - {g.Area} - {g.Puesto}".Trim() : $"{g.Area} - {g.Puesto}".Trim(),
+                        Observaciones = g.Observaciones,
+                        Bonos = "0.00",
+                        VtcoTrasp = "0",
+                        VtcoAlim = "0"
+                    }).ToList();
+
+                    string clientePrincipal = gruposPendientes.Select(g => g.Cliente).FirstOrDefault(c => !string.IsNullOrWhiteSpace(c))
+                        ?? (!string.IsNullOrWhiteSpace(clienteRedmineIdentificador) ? clienteRedmineIdentificador : "Operaciones");
+
+                    var request = new CrearMovimientosPersonalRequestDto
+                    {
+                        OperacionId = selectedOperacionId ?? 0,
+                        ClienteRedmine = clientePrincipal,
+                        ModoGeneracion = "SoloMovimientos",
+                        UsuarioRedmine = UsuarioRedmineEfectivo,
+                        Movimientos = movimientosRedmine
+                    };
+
+                    var response = await _odooService.CrearMovimientosPersonalMasivo(request);
+
+                    if (response?.Model != null)
+                    {
+                        var res = response.Model;
+                        int creados = res.Exitosos;
+
+                        var ticketsMovCreados = new List<int>();
+                        var erroresMov = new List<string>();
+
+                        // Estampar los IDs de Redmine en los empleados correspondientes (EXCLUSIVAMENTE PRESENTES)
+                        if (res.Detalles != null)
                         {
-                            if (det.RedmineIssueId.HasValue && det.RedmineIssueId.Value > 0)
-                                ticketsMovCreados.Add(det.RedmineIssueId.Value);
-                            if (!det.Exitoso && !string.IsNullOrWhiteSpace(det.Mensaje))
-                                erroresMov.Add($"Grupo {det.FilaIndex}: {det.Mensaje}");
-
-                            var grupo = gruposConsolidados.FirstOrDefault(g => g.GrupoIndex == det.FilaIndex);
-                            if (grupo != null && (det.RedmineIssueId.HasValue || det.RedmineViaticosIssueId.HasValue))
+                            foreach (var det in res.Detalles)
                             {
-                                var idsDb = grupo.Empleados
-                                    .Where(e => e.Id > 0 && e.Asistio && !string.Equals(e.TurnoNombre, "Ausente", StringComparison.OrdinalIgnoreCase))
-                                    .Select(e => e.Id)
-                                    .ToList();
+                                if (det.RedmineIssueId.HasValue && det.RedmineIssueId.Value > 0)
+                                    ticketsMovCreados.Add(det.RedmineIssueId.Value);
+                                if (!det.Exitoso && !string.IsNullOrWhiteSpace(det.Mensaje))
+                                    erroresMov.Add($"Grupo {det.FilaIndex}: {det.Mensaje}");
 
-                                if (idsDb.Any())
+                                var grupo = gruposConsolidados.FirstOrDefault(g => g.GrupoIndex == det.FilaIndex);
+                                if (grupo != null && (det.RedmineIssueId.HasValue || det.RedmineViaticosIssueId.HasValue))
                                 {
-                                    await _odooService.UpdateSyncHelpdeskMovimientos(new ActualizarSyncHelpdeskRequest
+                                    var idsDb = grupo.Empleados
+                                        .Where(e => e.Id > 0 && e.Asistio && !string.Equals(e.TurnoNombre, "Ausente", StringComparison.OrdinalIgnoreCase))
+                                        .Select(e => e.Id)
+                                        .ToList();
+
+                                    if (idsDb.Any())
                                     {
-                                        Ids = idsDb,
-                                        TicketRedmineId = det.RedmineIssueId,
-                                        TicketViaticoId = det.RedmineViaticosIssueId,
-                                        Estado = "SINCRONIZADO"
-                                    });
-                                }
+                                        await _odooService.UpdateSyncHelpdeskMovimientos(new ActualizarSyncHelpdeskRequest
+                                        {
+                                            Ids = idsDb,
+                                            TicketRedmineId = det.RedmineIssueId,
+                                            TicketViaticoId = det.RedmineViaticosIssueId,
+                                            Estado = "SINCRONIZADO"
+                                        });
+                                    }
 
-                                foreach (var emp in grupo.Empleados.Where(e => e.Asistio && !string.Equals(e.TurnoNombre, "Ausente", StringComparison.OrdinalIgnoreCase)))
-                                {
-                                    if (det.RedmineIssueId.HasValue) emp.TicketRedmineId = det.RedmineIssueId;
-                                    if (det.RedmineViaticosIssueId.HasValue) emp.TicketViaticoId = det.RedmineViaticosIssueId;
-                                    emp.Estado = "SINCRONIZADO";
-                                    emp.Modificado = false;
+                                    foreach (var emp in grupo.Empleados.Where(e => e.Asistio && !string.Equals(e.TurnoNombre, "Ausente", StringComparison.OrdinalIgnoreCase)))
+                                    {
+                                        if (det.RedmineIssueId.HasValue) emp.TicketRedmineId = det.RedmineIssueId;
+                                        if (det.RedmineViaticosIssueId.HasValue) emp.TicketViaticoId = det.RedmineViaticosIssueId;
+                                        emp.Estado = "SINCRONIZADO";
+                                        emp.Modificado = false;
+                                    }
                                 }
                             }
                         }
+
+                        if (creados > 0)
+                        {
+                            string listaTck = FormatearTicketsResumen(ticketsMovCreados);
+                            _snackbar.Add($"🚀 {creados} ticket(s) de Movimientos creados en Helpdesk{listaTck}.", Severity.Success, cfg => cfg.VisibleStateDuration = 8000);
+                        }
+                        if (res.Fallidos > 0 || creados == 0)
+                        {
+                            string detErr = erroresMov.Any() ? $" Detalle: {string.Join(" | ", erroresMov.Take(3))}" : string.Empty;
+                            _snackbar.Add($"⚠️ No se pudieron generar {Math.Max(res.Fallidos, totalGrupos - creados)} ticket(s) de Movimientos.{detErr}", creados == 0 ? Severity.Error : Severity.Warning, cfg => cfg.VisibleStateDuration = 10000);
+                        }
+                    }
+                    else
+                    {
+                        _snackbar.Add($"Error al enviar a Helpdesk: {response?.Respuesta?.MensajeError}", Severity.Error);
+                    }
+                }
+
+                // Generar automáticamente los tickets de Autorización de Horas Extras (Tracker 29) desde Movimientos Tablet
+                if (gruposHePendientes.Any())
+                {
+                    textoOperacionBd = "Generando autorizaciones de Horas Extras en Helpdesk...";
+                    DateTime fRefHe = (fechaSeleccionada ?? DateTime.Today).Date;
+                    int creadosHe = 0;
+                    var ticketsHeCreados = new List<int>();
+                    var erroresHe = new List<string>();
+
+                    foreach (var grupoHe in gruposHePendientes)
+                    {
+                        string obsHe = !string.IsNullOrWhiteSpace(grupoHe.Observaciones)
+                            ? grupoHe.Observaciones.Trim()
+                            : ObtenerObservacionAreaHe(grupoHe.KeyTarjeta);
+                        if (string.IsNullOrWhiteSpace(obsHe))
+                            obsHe = $"Horas extras según regla ({grupoHe.ReglaResumen})";
+
+                        var reqHe = new CrearAutorizacionHorasExtrasRequestDto
+                        {
+                            OperacionId = grupoHe.OperacionId,
+                            ClienteNombre = grupoHe.Cliente,
+                            Fecha = fRefHe.ToString("yyyy-MM-dd"),
+                            HoraInicioExtra = grupoHe.HoraInicioMin,
+                            HoraFinExtra = grupoHe.HoraFinMax,
+                            HorasExtrasAutorizadas = grupoHe.HorasExtrasPorPersona > 0
+                                ? grupoHe.HorasExtrasPorPersona
+                                : Math.Round(grupoHe.Colaboradores.Average(c => c.HorasExtrasAutorizadas), 2),
+                            Motivo = obsHe,
+                            SupervisorNombre = grupoHe.SupervisorNombre,
+                            SupervisorCargo = grupoHe.SupervisorCargo,
+                            FirmaSupervisorBase64 = grupoHe.FirmaSupervisorBase64,
+                            GerenteNombre = grupoHe.GerenteNombre,
+                            GerenteCargo = grupoHe.GerenteCargo,
+                            FirmaGerenteBase64 = grupoHe.FirmaGerenteBase64,
+                            UsuarioRegistro = UsuarioRedmineEfectivo,
+                            BaseUrlPortal = _navigationManager.BaseUri.TrimEnd('/'),
+                            Colaboradores = grupoHe.Colaboradores
+                        };
+
+                        var respHe = await _odooService.CrearAutorizacionHorasExtras(reqHe);
+                        if (respHe != null && !respHe.Respuesta.ExisteError && respHe.Model != null && respHe.Model.Exitosos > 0)
+                        {
+                            creadosHe++;
+                            int? tckHe = respHe.Model.Detalles?.FirstOrDefault(d => d.TicketRedmineId.HasValue && d.TicketRedmineId.Value > 0)?.TicketRedmineId;
+                            if (tckHe.HasValue)
+                            {
+                                ticketsHeCreados.Add(tckHe.Value);
+                                foreach (var colHe in grupoHe.Colaboradores)
+                                {
+                                    var empLocal = empleadosJornada.FirstOrDefault(e => e.CodigoEmpleado == colHe.CodigoEmpleado);
+                                    if (empLocal != null)
+                                    {
+                                        empLocal.TicketHorasExtrasId = tckHe.Value;
+                                        empLocal.EstadoTicketHorasExtras = "PENDIENTE";
+                                        empLocal.HorasExtrasBd = colHe.HorasExtrasAutorizadas;
+                                        empLocal.HoraInicioExtraBd = colHe.HoraInicioExtra;
+                                    }
+                                }
+                            }
+                        }
+                        else
+                        {
+                            string errHe = respHe?.Model?.Detalles?.FirstOrDefault(d => !d.Exitoso && !string.IsNullOrWhiteSpace(d.Mensaje))?.Mensaje
+                                ?? respHe?.Respuesta?.MensajeError
+                                ?? "Sin respuesta del servidor";
+                            erroresHe.Add($"{grupoHe.Area}/{grupoHe.Puesto}: {errHe}");
+                        }
                     }
 
-                    await AutoGuardarBorradorLocal();
-                    ActualizarGruposConsolidados();
-                    if (creados > 0)
+                    await CargarAutorizacionesHorasExtras();
+                    if (creadosHe > 0)
                     {
-                        string listaTck = FormatearTicketsResumen(ticketsMovCreados);
-                        _snackbar.Add($"🚀 {creados} ticket(s) de Movimientos creados en Helpdesk{listaTck}.", Severity.Success, cfg => cfg.VisibleStateDuration = 8000);
+                        string listaHe = FormatearTicketsResumen(ticketsHeCreados);
+                        _snackbar.Add($"⏱️ {creadosHe} ticket(s) de Autorización H.E. generados en Helpdesk{listaHe}.", Severity.Success, cfg => cfg.VisibleStateDuration = 8000);
                     }
-                    if (res.Fallidos > 0 || creados == 0)
+                    if (erroresHe.Any())
                     {
-                        string detErr = erroresMov.Any() ? $" Detalle: {string.Join(" | ", erroresMov.Take(3))}" : string.Empty;
-                        _snackbar.Add($"⚠️ No se pudieron generar {Math.Max(res.Fallidos, totalGrupos - creados)} ticket(s) de Movimientos.{detErr}", creados == 0 ? Severity.Error : Severity.Warning, cfg => cfg.VisibleStateDuration = 10000);
+                        _snackbar.Add($"⚠️ No se pudieron generar {erroresHe.Count} ticket(s) H.E.: {string.Join(" | ", erroresHe.Take(3))}", creadosHe == 0 ? Severity.Error : Severity.Warning, cfg => cfg.VisibleStateDuration = 10000);
                     }
                 }
-                else
-                {
-                    _snackbar.Add($"Error al enviar a Helpdesk: {response?.Respuesta?.MensajeError}", Severity.Error);
-                }
+
+                await AutoGuardarBorradorLocal();
+                ActualizarGruposConsolidados();
             }
             catch (Exception ex)
             {
@@ -6143,10 +6262,20 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                 }
             }
 
+            bool esTurno12h = (reglaDb != null && (reglaDb.HorasLunesViernes >= 12.00m
+                                                   || (reglaDb.ReglasActivas != null && reglaDb.ReglasActivas.Any(r => r.Contains("TURNO_12H", StringComparison.OrdinalIgnoreCase)))
+                                                   || (!string.IsNullOrWhiteSpace(reglaDb.ReglasActivasJson) && reglaDb.ReglasActivasJson.Contains("TURNO_12H", StringComparison.OrdinalIgnoreCase))))
+                              || (opId == 28 && puestoClean.Contains("montacarga"));
+
             if (fecha.DayOfWeek == DayOfWeek.Sunday && domingo100)
             {
                 topeOrdinario = 0.00m;
                 reglaResumen = "Domingo (100% Extra)";
+            }
+            else if (esTurno12h)
+            {
+                topeOrdinario = 12.00m;
+                reglaResumen = "Turno 12h (12.00h)";
             }
             else if (esNocturno)
             {
