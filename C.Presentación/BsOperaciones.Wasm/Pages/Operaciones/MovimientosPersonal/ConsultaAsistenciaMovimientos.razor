@@ -90,7 +90,8 @@
             @* Selector de Área *@
             <MudItem xs="12" sm="6" md="3">
                 <MudSelect T="string" Label="Área Operativa" 
-                           @bind-Value="areaSeleccionada"
+                           Value="@areaSeleccionada"
+                           ValueChanged="OnAreaChanged"
                            Variant="Variant.Outlined" 
                            Margin="Margin.Dense" 
                            Dense="true">
@@ -105,7 +106,8 @@
             @* Selector de Supervisor (Registrado por) *@
             <MudItem xs="12" sm="6" md="3">
                 <MudSelect T="string" Label="Registrado Por (Supervisor)" 
-                           @bind-Value="supervisorSeleccionado"
+                           Value="@supervisorSeleccionado"
+                           ValueChanged="OnSupervisorChanged"
                            Variant="Variant.Outlined" 
                            Margin="Margin.Dense" 
                            Dense="true">
@@ -120,7 +122,8 @@
             @* Condición de Asistencia *@
             <MudItem xs="12" sm="6" md="3">
                 <MudSelect T="string" Label="Condición de Asistencia" 
-                           @bind-Value="filtroAsistencia"
+                           Value="@filtroAsistencia"
+                           ValueChanged="OnCondicionChanged"
                            Variant="Variant.Outlined" 
                            Margin="Margin.Dense" 
                            Dense="true">
@@ -137,13 +140,14 @@
             <MudItem xs="12" sm="12" md="4">
                 <MudTextField T="string" 
                               @bind-Value="textoBusqueda" 
+                              DebounceInterval="400"
+                              OnDebounceIntervalElapsed="OnBusquedaDebounced"
                               Placeholder="Buscar por código, nombre colaborador o ticket #..." 
                               Variant="Variant.Outlined" 
                               Margin="Margin.Dense" 
                               Adornment="Adornment.Start" 
                               AdornmentIcon="@Icons.Material.Filled.Search" 
-                              Clearable="true" 
-                              Immediate="true" />
+                              Clearable="true" />
             </MudItem>
 
             @* Botones de Acción *@
@@ -248,10 +252,10 @@
               Class="rounded-lg border">
         <ToolBarContent>
             <MudText Typo="Typo.subtitle1" Class="fw-bold">
-                Movimientos Auditados (@movimientosFiltrados.Count de @todosMovimientos.Count registros)
+                Movimientos Auditados (@movimientosFiltrados.Count registros)
             </MudText>
             <MudSpacer />
-            @if (movimientosFiltrados.Count < todosMovimientos.Count)
+            @if (TieneFiltroActivo)
             {
                 <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined" Class="mr-2">
                     Filtro activo
@@ -273,7 +277,7 @@
         </HeaderContent>
 
         <RowTemplate>
-            <MudTd DataLabel="#" Style="text-align: center;">@(movimientosFiltrados.IndexOf(context) + 1)</MudTd>
+            <MudTd DataLabel="#" Style="text-align: center;">@ObtenerIndiceFila(context)</MudTd>
 
             @* Fecha *@
             <MudTd DataLabel="Fecha">

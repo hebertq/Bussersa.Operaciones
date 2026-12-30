@@ -4157,7 +4157,7 @@ namespace HostService.Clases
             return response;
         }
 
-        public async Task<IListResponse<Modelo.ClasesGenericas.MovimientoPersonalDiarioDto>> ConsultarMovimientosAuditoria(DateTime fechaDesde, DateTime fechaHasta, string? cliente = null, string? area = null, string? usuario = null)
+        public async Task<IListResponse<Modelo.ClasesGenericas.MovimientoPersonalDiarioDto>> ConsultarMovimientosAuditoria(DateTime fechaDesde, DateTime fechaHasta, string? cliente = null, string? area = null, string? usuario = null, string? condicion = null, string? busqueda = null)
         {
             string metodo = $"OdooService_{MethodBase.GetCurrentMethod().Name}";
             IListResponse<Modelo.ClasesGenericas.MovimientoPersonalDiarioDto> response = new ListResponse<Modelo.ClasesGenericas.MovimientoPersonalDiarioDto>();
@@ -4170,6 +4170,10 @@ namespace HostService.Clases
                     queryParams += $"&area={Uri.EscapeDataString(area)}";
                 if (!string.IsNullOrWhiteSpace(usuario))
                     queryParams += $"&usuario={Uri.EscapeDataString(usuario)}";
+                if (!string.IsNullOrWhiteSpace(condicion))
+                    queryParams += $"&condicion={Uri.EscapeDataString(condicion)}";
+                if (!string.IsNullOrWhiteSpace(busqueda))
+                    queryParams += $"&busqueda={Uri.EscapeDataString(busqueda)}";
 
                 var requestUrl = CreateRequestUri("Operaciones/ConsultarMovimientosAuditoria", queryParams);
                 var registro = await GetAsync(requestUrl);

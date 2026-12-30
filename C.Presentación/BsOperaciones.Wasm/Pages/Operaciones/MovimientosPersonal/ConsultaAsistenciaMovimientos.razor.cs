@@ -37,99 +37,90 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
 
         // --- DATOS Y CATÁLOGOS ---
         protected List<MovimientoPersonalDiarioDto> todosMovimientos = new();
+        protected List<MovimientoPersonalDiarioDto> movimientosFiltrados => todosMovimientos;
+        private Dictionary<MovimientoPersonalDiarioDto, int> _indicePorFila = new(ReferenceEqualityComparer.Instance);
         protected List<string> listaClientes = new();
         protected List<string> listaAreas = new();
         protected List<string> listaSupervisores = new();
 
-        // --- FILTRADO EN MEMORIA Y BÚSQUEDA REACTIVA ---
-        protected List<MovimientoPersonalDiarioDto> movimientosFiltrados
+        protected bool TieneFiltroActivo =>
+            clienteSeleccionado != "TODOS" ||
+            areaSeleccionada != "TODAS" ||
+            supervisorSeleccionado != "TODOS" ||
+            filtroAsistencia != "TODOS" ||
+            !string.IsNullOrWhiteSpace(textoBusqueda);
+
+        protected int ObtenerIndiceFila(MovimientoPersonalDiarioDto item) =>
+            _indicePorFila.TryGetValue(item, out var idx) ? idx : 0;
+
+        // --- MÉTRICAS Y KPIS DE AUDITORÍA (PRECALCULADAS EN O(N) UNA SOLA VEZ POR CONSULTA) ---
+        protected int TotalColaboradoresUnicos { get; private set; }
+        protected int TotalAsistieron { get; private set; }
+        protected int TotalAusencias { get; private set; }
+        protected double PorcentajeAsistencia { get; private set; }
+        protected decimal TotalHorasEfectivas { get; private set; }
+        protected decimal TotalHorasExtras { get; private set; }
+        protected int TotalRegistrosConHe { get; private set; }
+        protected decimal TotalViaticosTrasp { get; private set; }
+        protected decimal TotalViaticosAlim { get; private set; }
+        protected decimal TotalViaticosBnc { get; private set; }
+        protected decimal TotalViaticosGlobal { get; private set; }
+        protected int TotalTicketsCreados { get; private set; }
+
+        private void RecalcularMetricasYIndices()
         {
-            get
+            var indices = new Dictionary<MovimientoPersonalDiarioDto, int>(todosMovimientos.Count, ReferenceEqualityComparer.Instance);
+            var colaboradores = new HashSet<int>();
+            int asistieron = 0, ausencias = 0, conHe = 0, tickets = 0;
+            double horasEfectivas = 0;
+            decimal horasExtras = 0, trasp = 0, alim = 0, bnc = 0;
+
+            for (int i = 0; i < todosMovimientos.Count; i++)
             {
-                var query = todosMovimientos.AsEnumerable();
+                var m = todosMovimientos[i];
+                indices[m] = i + 1;
+                colaboradores.Add(m.CodigoEmpleado);
 
-                // 1. Filtro Condición Asistencia
-                if (filtroAsistencia == "PRESENTES")
+                if (m.Asistio)
                 {
-                    query = query.Where(m => m.Asistio);
+                    asistieron++;
+                    horasEfectivas += CalcularHorasEfectivas(m.HoraEntrada, m.HoraSalida, m.TiempoComida);
+                    horasExtras += m.HorasExtras;
+                    if (m.HorasExtras > 0) conHe++;
                 }
-                else if (filtroAsistencia == "AUSENCIAS")
+                else
                 {
-                    query = query.Where(m => !m.Asistio);
-                }
-                else if (filtroAsistencia == "CON_TICKETS")
-                {
-                    query = query.Where(m => (m.TicketRedmineId.HasValue && m.TicketRedmineId > 0)
-                                          || (m.TicketViaticoId.HasValue && m.TicketViaticoId > 0)
-                                          || (m.TicketBonoId.HasValue && m.TicketBonoId > 0)
-                                          || (m.TicketAusenciaId.HasValue && m.TicketAusenciaId > 0)
-                                          || (m.TicketHorasExtrasId.HasValue && m.TicketHorasExtrasId > 0));
-                }
-                else if (filtroAsistencia == "SIN_TICKETS")
-                {
-                    query = query.Where(m => (!m.TicketRedmineId.HasValue || m.TicketRedmineId <= 0)
-                                          && (!m.TicketViaticoId.HasValue || m.TicketViaticoId <= 0)
-                                          && (!m.TicketBonoId.HasValue || m.TicketBonoId <= 0)
-                                          && (!m.TicketAusenciaId.HasValue || m.TicketAusenciaId <= 0)
-                                          && (!m.TicketHorasExtrasId.HasValue || m.TicketHorasExtrasId <= 0));
-                }
-                else if (filtroAsistencia == "CON_HORAS_EXTRAS")
-                {
-                    query = query.Where(m => m.HorasExtras > 0 || (m.TicketHorasExtrasId.HasValue && m.TicketHorasExtrasId > 0));
+                    ausencias++;
                 }
 
-                // 2. Filtro de Texto Libre (Nombre, Código, Puesto, Observaciones o Tickets)
-                if (!string.IsNullOrWhiteSpace(textoBusqueda))
-                {
-                    string txt = textoBusqueda.Trim().ToLowerInvariant();
-                    query = query.Where(m =>
-                        (m.NombreEmpleado != null && m.NombreEmpleado.ToLowerInvariant().Contains(txt)) ||
-                        m.CodigoEmpleado.ToString().Contains(txt) ||
-                        (m.Puesto != null && m.Puesto.ToLowerInvariant().Contains(txt)) ||
-                        (m.Area != null && m.Area.ToLowerInvariant().Contains(txt)) ||
-                        (m.Cliente != null && m.Cliente.ToLowerInvariant().Contains(txt)) ||
-                        (m.UsuarioRegistro != null && m.UsuarioRegistro.ToLowerInvariant().Contains(txt)) ||
-                        (m.Observaciones != null && m.Observaciones.ToLowerInvariant().Contains(txt)) ||
-                        (m.TicketRedmineId.HasValue && m.TicketRedmineId.Value.ToString().Contains(txt)) ||
-                        (m.TicketViaticoId.HasValue && m.TicketViaticoId.Value.ToString().Contains(txt)) ||
-                        (m.TicketBonoId.HasValue && m.TicketBonoId.Value.ToString().Contains(txt)) ||
-                        (m.TicketAusenciaId.HasValue && m.TicketAusenciaId.Value.ToString().Contains(txt)) ||
-                        (m.TicketHorasExtrasId.HasValue && m.TicketHorasExtrasId.Value.ToString().Contains(txt))
-                    );
-                }
+                trasp += m.VtcoTrasp;
+                alim += m.VtcoAlim;
+                if (decimal.TryParse(m.Bnc, out var bVal)) bnc += bVal;
 
-                return query.ToList();
+                if ((m.TicketRedmineId.HasValue && m.TicketRedmineId > 0) ||
+                    (m.TicketViaticoId.HasValue && m.TicketViaticoId > 0) ||
+                    (m.TicketBonoId.HasValue && m.TicketBonoId > 0) ||
+                    (m.TicketAusenciaId.HasValue && m.TicketAusenciaId > 0) ||
+                    (m.TicketHorasExtrasId.HasValue && m.TicketHorasExtrasId > 0))
+                {
+                    tickets++;
+                }
             }
+
+            _indicePorFila = indices;
+            TotalColaboradoresUnicos = colaboradores.Count;
+            TotalAsistieron = asistieron;
+            TotalAusencias = ausencias;
+            PorcentajeAsistencia = todosMovimientos.Count > 0 ? (asistieron * 100.0 / todosMovimientos.Count) : 0;
+            TotalHorasEfectivas = (decimal)horasEfectivas;
+            TotalHorasExtras = horasExtras;
+            TotalRegistrosConHe = conHe;
+            TotalViaticosTrasp = trasp;
+            TotalViaticosAlim = alim;
+            TotalViaticosBnc = bnc;
+            TotalViaticosGlobal = trasp + alim + bnc;
+            TotalTicketsCreados = tickets;
         }
-
-        // --- MÉTRICAS Y KPIS DE AUDITORÍA ---
-        protected int TotalColaboradoresUnicos => movimientosFiltrados.Select(m => m.CodigoEmpleado).Distinct().Count();
-        protected int TotalAsistieron => movimientosFiltrados.Count(m => m.Asistio);
-        protected int TotalAusencias => movimientosFiltrados.Count(m => !m.Asistio);
-        protected double PorcentajeAsistencia => movimientosFiltrados.Any() ? (TotalAsistieron * 100.0 / movimientosFiltrados.Count) : 0;
-        
-        protected decimal TotalHorasEfectivas => (decimal)movimientosFiltrados
-            .Where(m => m.Asistio)
-            .Sum(m => CalcularHorasEfectivas(m.HoraEntrada, m.HoraSalida, m.TiempoComida));
-
-        protected decimal TotalHorasExtras => movimientosFiltrados
-            .Where(m => m.Asistio)
-            .Sum(m => m.HorasExtras);
-
-        protected int TotalRegistrosConHe => movimientosFiltrados.Count(m => m.Asistio && m.HorasExtras > 0);
-
-        protected decimal TotalViaticosTrasp => movimientosFiltrados.Sum(m => m.VtcoTrasp);
-        protected decimal TotalViaticosAlim => movimientosFiltrados.Sum(m => m.VtcoAlim);
-        protected decimal TotalViaticosBnc => movimientosFiltrados.Sum(m => decimal.TryParse(m.Bnc, out var b) ? b : 0);
-        protected decimal TotalViaticosGlobal => TotalViaticosTrasp + TotalViaticosAlim + TotalViaticosBnc;
-
-        protected int TotalTicketsCreados => movimientosFiltrados.Count(m =>
-            (m.TicketRedmineId.HasValue && m.TicketRedmineId > 0) ||
-            (m.TicketViaticoId.HasValue && m.TicketViaticoId > 0) ||
-            (m.TicketBonoId.HasValue && m.TicketBonoId > 0) ||
-            (m.TicketAusenciaId.HasValue && m.TicketAusenciaId > 0) ||
-            (m.TicketHorasExtrasId.HasValue && m.TicketHorasExtrasId > 0)
-        );
 
         // --- CICLO DE VIDA ---
         protected override async Task OnInitializedAsync()
@@ -175,13 +166,18 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                 string? cParam = clienteSeleccionado != "TODOS" ? clienteSeleccionado : null;
                 string? aParam = areaSeleccionada != "TODAS" ? areaSeleccionada : null;
                 string? uParam = supervisorSeleccionado != "TODOS" ? supervisorSeleccionado : null;
+                string? condParam = filtroAsistencia != "TODOS" ? filtroAsistencia : null;
+                string? busqParam = !string.IsNullOrWhiteSpace(textoBusqueda) ? textoBusqueda.Trim() : null;
 
-                var resp = await _odooService.ConsultarMovimientosAuditoria(fechaDesde.Value, fechaHasta.Value, cParam, aParam, uParam);
+                var resp = await _odooService.ConsultarMovimientosAuditoria(
+                    fechaDesde.Value, fechaHasta.Value, cParam, aParam, uParam, condParam, busqParam);
+
                 if (resp?.Model != null)
                 {
                     todosMovimientos = resp.Model.ToList();
+                    RecalcularMetricasYIndices();
 
-                    // Alimentar catálogos dinámicamente con los registros devueltos
+                    // Alimentar catálogos dinámicamente sin encogerlos cuando hay filtros secundarios activos
                     var clientesEncontrados = todosMovimientos.Select(m => m.Cliente).Where(c => !string.IsNullOrWhiteSpace(c)).Distinct();
                     foreach (var c in clientesEncontrados)
                     {
@@ -189,16 +185,44 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
                     }
                     listaClientes.Sort();
 
-                    var supervisoresEncontrados = todosMovimientos.Select(m => m.UsuarioRegistro).Where(u => !string.IsNullOrWhiteSpace(u)).Distinct().OrderBy(x => x).ToList();
-                    listaSupervisores = supervisoresEncontrados;
+                    if ((uParam == null && condParam == null && busqParam == null) || !listaSupervisores.Any())
+                    {
+                        listaSupervisores = todosMovimientos
+                            .Select(m => m.UsuarioRegistro)
+                            .Where(u => !string.IsNullOrWhiteSpace(u))
+                            .Distinct()
+                            .OrderBy(x => x)
+                            .ToList();
+                    }
+                    else if (uParam != null && !listaSupervisores.Contains(uParam))
+                    {
+                        listaSupervisores.Add(uParam);
+                        listaSupervisores.Sort();
+                    }
 
-                    ActualizarCatalogoAreas();
+                    if ((aParam == null && uParam == null && condParam == null && busqParam == null) || !listaAreas.Any())
+                    {
+                        ActualizarCatalogoAreas();
+                    }
+                    else if (aParam != null && !listaAreas.Contains(aParam))
+                    {
+                        listaAreas.Add(aParam);
+                        listaAreas.Sort();
+                    }
 
-                    _snackbar.Add($"✅ Se encontraron {todosMovimientos.Count} movimientos en el período consultado.", Severity.Info);
+                    if (todosMovimientos.Count == 0 && TieneFiltroActivo)
+                    {
+                        _snackbar.Add("No se encontraron registros para los filtros seleccionados.", Severity.Warning);
+                    }
+                    else
+                    {
+                        _snackbar.Add($"✅ Se encontraron {todosMovimientos.Count} movimientos.", Severity.Info);
+                    }
                 }
                 else
                 {
                     todosMovimientos.Clear();
+                    RecalcularMetricasYIndices();
                     _snackbar.Add("No se encontraron registros para los filtros seleccionados.", Severity.Warning);
                 }
             }
@@ -215,7 +239,32 @@ namespace BsOperaciones.Pages.Operaciones.MovimientosPersonal
         protected async Task OnClienteChanged(string nuevoCliente)
         {
             clienteSeleccionado = nuevoCliente;
-            ActualizarCatalogoAreas();
+            areaSeleccionada = "TODAS";
+            listaAreas.Clear();
+            await ConsultarMovimientos();
+        }
+
+        protected async Task OnAreaChanged(string nuevaArea)
+        {
+            areaSeleccionada = nuevaArea;
+            await ConsultarMovimientos();
+        }
+
+        protected async Task OnSupervisorChanged(string nuevoSupervisor)
+        {
+            supervisorSeleccionado = nuevoSupervisor;
+            await ConsultarMovimientos();
+        }
+
+        protected async Task OnCondicionChanged(string nuevaCondicion)
+        {
+            filtroAsistencia = nuevaCondicion;
+            await ConsultarMovimientos();
+        }
+
+        protected async Task OnBusquedaDebounced(string? texto)
+        {
+            textoBusqueda = texto ?? string.Empty;
             await ConsultarMovimientos();
         }
 
